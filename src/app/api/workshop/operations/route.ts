@@ -16,6 +16,14 @@ export async function GET(request:Request){const TENANT=await tenantId();
  if(!await authenticated())return new Response(null,{status:401});const user=(await currentUser())!;
  try{
   await ensureWorkshopSchema();const sql=db();const id=new URL(request.url).searchParams.get('orderId');
+  const batchId=new URL(request.url).searchParams.get('batchId');
+  if(batchId){
+   if(!z.uuid().safeParse(batchId).success)throw new Invalid('Lote inválido');
+   const [batch]=await sql`SELECT id,office FROM stock_batches WHERE tenant_id=${TENANT} AND id=${batchId}`;
+   if(!batch||(!canManage(user.role)&&batch.office!==user.office))throw new Invalid('Lote no disponible',404);
+   const movements=await sql`SELECT id,kind,quantity,created_at::text FROM stock_movements WHERE tenant_id=${TENANT} AND batch_id=${batchId} ORDER BY created_at DESC,id DESC LIMIT 51`;
+   return NextResponse.json({movements:movements.slice(0,50),more:movements.length>50});
+  }
   if(!id){const batches=await sql`SELECT id,part,brand,model,office,supplier,invoice,cancelled,origin,cost_known,barcode,condition,inspected,sku,compatible_models,unit_cost::float8,currency,ordered_quantity,received_quantity,on_hand,reserved,version,created_at::text FROM stock_batches WHERE tenant_id=${TENANT} ORDER BY created_at DESC LIMIT 2001`;if(batches.length>2000)throw new Invalid('Se requiere paginar el inventario antes de ampliar el reporte.',422);return NextResponse.json({batches:canManage(user.role)?batches:batches.filter(b=>b.office===user.office)})}
   if(!z.uuid().safeParse(id).success)throw new Invalid('Orden inválida');
   const [visible]=await sql`SELECT data FROM work_orders WHERE tenant_id=${TENANT} AND id=${id}`;if(!visible||!orderVisible(user,visible.data))throw new Invalid('Orden no disponible',404);

@@ -1,41 +1,45 @@
-'use client';
-import { useLocale } from "./locale";
-import { useCallback, useEffect, useState } from 'react';
-import InventoryCount,{InitialCost} from './inventory-count';
-import StockMovement from './stock-movement';
-import {canManage} from '@/lib/access';
-import {conditionLabels,verifiedStock} from '@/lib/workshop-v2';
-import { StockInspection } from './workshop-reference';
+ 'use client';
+import {useCallback,useEffect,useMemo,useState} from 'react';
+import {useLocale} from './locale';
+import InventoryCount from './inventory-count';
 import SupplierSettings from './workshop-suppliers';
-import { EditStock, Replenishment } from './stock-controls';
-import { api, money } from '@/lib/ui-data';
-import { stockAvailable, type StockBatch } from '@/lib/workshop-operations';
-export default function WorkshopInventory() {
-    const { t: tr } = useLocale();
-    const [inventoryLoaded,setInventoryLoaded]=useState(false);const [counting,setCounting]=useState(false),[costing,setCosting]=useState<StockBatch|null>(null);const [movement,setMovement]=useState<{batch:StockBatch;action:'receive'|'transfer'|'supplier_return'}|null>(null),[manager,setManager]=useState(false);useEffect(()=>{void api('/api/me').then(j=>setManager(canManage(j.user.role)))},[]);
-    const [inspecting, setInspecting] = useState<StockBatch | null>(null);
-    const [editing, setEditing] = useState<StockBatch | null>(null), [generation, setGeneration] = useState(0), [showCancelled, setShowCancelled] = useState(false);
-    const [batches, setBatches] = useState<StockBatch[]>([]), [error, setError] = useState(''), [busy, setBusy] = useState(false), [showForm, setShowForm] = useState(false), [search, setSearch] = useState(''), [office, setOffice] = useState('');
-    const [draft, setDraft] = useState({ part: '', brand: '', model: '', office: '', supplier: '', invoice: '', unit_cost: 0, currency: 'USD', ordered_quantity: 1 });
-    const load = useCallback(async () => {
-        try {
-            setBatches((await api('/api/workshop/operations')).batches);setInventoryLoaded(true);
-            setGeneration(v => v + 1);
-            setError('');
-        }
-        catch (e) {
-            setError(String(e));
-        }
-    }, []);
-    useEffect(() => { void load(); }, [load]);
-    const filtered = batches.filter(b => (showCancelled || !b.cancelled) && (!office || b.office === office) && `${b.part} ${b.brand} ${b.model} ${b.supplier} ${b.invoice}`.toLowerCase().includes(search.toLowerCase()));
-    return <section className="workshop-inventory"><div className="quick-choices"><button onClick={()=>setCounting(false)} className={!counting?'selected':''}>{tr('Pedidos y existencias','Orders and stock')}</button><button disabled={!inventoryLoaded||busy} onClick={()=>setCounting(true)} className={counting?'selected':''}>{tr('Toma de inventario / saldo inicial','Inventory count / opening stock')}</button></div>{counting?<InventoryCount batches={batches} onChanged={load}/>:<><div className="workshop-heading"><div><h2>{tr("Repuestos e inventario")}</h2><p>{tr("Pedidos, recepci\u00F3n f\u00EDsica y existencias reservadas por oficina.")}</p></div><button className="primary" onClick={() => setShowForm(!showForm)}>{showForm ? tr("Cerrar formulario") : tr("\uFF0B Registrar pedido / lote")}</button></div>{error && <p className="error banner" role="alert">{tr(error)}</p>}{showForm && <form className="workshop-stock-form" onSubmit={async (e) => {
+import {Replenishment} from './stock-controls';
+import StockDetails from './stock-details';
+import {canManage} from '@/lib/access';
+import {conditionLabels} from '@/lib/workshop-v2';
+import {api,money} from '@/lib/ui-data';
+import type {StockBatch} from '@/lib/workshop-operations';
+import {filterInventory,incomingUnits,initialInventoryFilters,matchesInventoryContext,scopedReorderRules,usableUnits,type InventoryFilters,type InventoryState,type ReorderRule} from '@/lib/inventory-view';
+const states:[InventoryState,string,string][]=[['available','Disponibles','Available'],['reserved','Reservadas','Reserved'],['incoming','Por llegar','Incoming'],['low','Bajo mínimo','Below minimum'],['unverified','Por verificar / costo pendiente','Unverified / unknown cost'],['exhausted','Agotadas','Out of stock'],['all','Todos los lotes activos','All active batches'],['cancelled','Cancelados','Cancelled']];
+const options=(values:string[])=>[...new Set(values.filter(Boolean))].sort((a,b)=>a.localeCompare(b));
+export default function WorkshopInventory(){
+ const {t:tr}=useLocale();
+ const [batches,setBatches]=useState<StockBatch[]>([]),[rules,setRules]=useState<ReorderRule[]|null>(null),[error,setError]=useState(''),[rulesError,setRulesError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true),[inventoryLoaded,setInventoryLoaded]=useState(false);
+ const [manager,setManager]=useState(false),[counting,setCounting]=useState(false),[showForm,setShowForm]=useState(false),[selected,setSelected]=useState<string|null>(null),[alertsOpen,setAlertsOpen]=useState(false);
+ const [filters,setFilters]=useState<InventoryFilters>(initialInventoryFilters),[page,setPage]=useState(1),[pageSize,setPageSize]=useState(10);
+ const [draft,setDraft]=useState({part:'',brand:'',model:'',office:'',supplier:'',invoice:'',unit_cost:0,currency:'USD',ordered_quantity:1});
+ useEffect(()=>{void api('/api/me').then(j=>setManager(canManage(j.user.role))).catch(()=>setManager(false))},[]);
+ const load=useCallback(async(notify=false)=>{setLoading(true);setNotice('');try{const [stock,controls]=await Promise.allSettled([api('/api/workshop/operations'),api('/api/workshop/inventory-controls')]);if(stock.status==='rejected')throw stock.reason;setBatches(stock.value.batches);setInventoryLoaded(true);setError('');if(controls.status==='fulfilled'){setRules(controls.value.rules);setRulesError('')}else{setRules(null);setRulesError('No se pudieron cargar las alertas de inventario.')}if(notify)setNotice('Inventario actualizado.')}catch(e){setError(e instanceof Error?e.message:String(e))}finally{setLoading(false)}},[]);
+ useEffect(()=>{void load()},[load]);
+ function update(patch:Partial<InventoryFilters>){setFilters(old=>({...old,...patch}));setPage(1)}
+ const context=useMemo(()=>batches.filter(b=>!b.cancelled&&matchesInventoryContext(b,filters)),[batches,filters]);
+ const selectedRules=useMemo(()=>scopedReorderRules(rules??[],batches,filters),[rules,batches,filters]);
+ const filtered=useMemo(()=>filterInventory(batches,filters,selectedRules),[batches,filters,selectedRules]);
+ const totals=context.reduce((s,b)=>({available:s.available+usableUnits(b),reserved:s.reserved+b.reserved,incoming:s.incoming+incomingUnits(b)}),{available:0,reserved:0,incoming:0});
+ const shortages=selectedRules.filter(r=>r.available<r.minimum).length,pages=Math.max(1,Math.ceil(filtered.length/pageSize)),currentPage=Math.min(page,pages),visible=filtered.slice((currentPage-1)*pageSize,currentPage*pageSize);
+ const offices=options(batches.map(b=>b.office)),brands=options(batches.filter(b=>!filters.office||b.office===filters.office).map(b=>b.brand)),models=options(batches.filter(b=>(!filters.office||b.office===filters.office)&&(!filters.brand||b.brand===filters.brand)).map(b=>b.model)),parts=options([...batches.filter(b=>(!filters.office||b.office===filters.office)&&(!filters.brand||b.brand===filters.brand)&&(!filters.model||b.model===filters.model)).map(b=>b.part),...selectedRules.map(r=>r.part)]);
+ const selectedBatch=batches.find(b=>b.id===selected);
+ function chooseState(state:InventoryState){update({state});if(state==='low')setAlertsOpen(true)}
+ return <section className="workshop-inventory inventory-browser"><div className="quick-choices"><button onClick={()=>setCounting(false)} className={!counting?'selected':''}>{tr('Pedidos y existencias','Orders and stock')}</button><button disabled={!inventoryLoaded||busy} onClick={()=>setCounting(true)} className={counting?'selected':''}>{tr('Toma de inventario / saldo inicial','Inventory count / opening stock')}</button></div>{counting?<InventoryCount batches={batches} onChanged={load}/>:<>
+ <div className="workshop-heading"><div><h2>{tr('Repuestos e inventario')}</h2><p>{tr('Filtra las piezas y abre una ficha para consultar o realizar movimientos.','Filter parts and open their details to view or record movements.')}</p></div><button className="primary" onClick={()=>setShowForm(!showForm)}>{showForm?tr('Cerrar formulario'):tr('＋ Registrar pedido / lote')}</button></div>
+ {error&&<p className="error banner" role="alert">{tr(error)}</p>}{notice&&<p className="banner success" role="status">{tr(notice)}</p>}
+ {showForm && <form className="workshop-stock-form" onSubmit={async (e) => {
                 e.preventDefault();
                 setBusy(true);
                 try {
                     await api('/api/workshop/operations', { action: 'batch', request_id: crypto.randomUUID(), ...draft });
                     setShowForm(false);
-                    await load();
+                    await load(true);
                 }
                 catch (err) {
                     setError(String(err));
@@ -44,21 +48,24 @@ export default function WorkshopInventory() {
                     setBusy(false);
                 }
             }}><div className="workshop-form-grid">{([['part', 'Pieza / parte'], ['brand', 'Marca compatible'], ['model', 'Modelo compatible'], ['office', 'Oficina del stock'], ['supplier', 'Proveedor'], ['invoice', 'Factura / referencia de compra']] as const).map(([key, label]) => <label key={key}>{tr(label)}<input required={['part', 'office', 'supplier'].includes(key)} maxLength={160} value={draft[key]} onChange={e => setDraft(old => ({ ...old, [key]: e.target.value }))}/></label>)}<label>{tr("Costo original por unidad")}<input type="number" min={0} max={10000000} step="0.01" required value={draft.unit_cost} onChange={e => setDraft(old => ({ ...old, unit_cost: Number(e.target.value) }))}/></label><label>{tr("Moneda")}<input required maxLength={3} pattern="[A-Z]{3}" value={draft.currency} onChange={e => setDraft(old => ({ ...old, currency: e.target.value.toUpperCase() }))}/></label><label>{tr("Cantidad pedida")}<input type="number" required min={1} max={10000} step={1} value={draft.ordered_quantity} onChange={e => setDraft(old => ({ ...old, ordered_quantity: Number(e.target.value) }))}/></label></div><p>{tr("Este registro no env\u00EDa pedidos al proveedor. Guardar el pedido no confirma que la pieza haya llegado. Registra la recepci\u00F3n al verificar la factura y la pieza f\u00EDsica.")}</p><button className="primary" disabled={busy}>{tr("Guardar pedido")}</button></form>}
- <SupplierSettings /><Replenishment batches={batches} generation={generation}/><div className="workshop-filters"><label>{tr("Oficina de inventario")}<select value={office} onChange={e => setOffice(e.target.value)}><option value="">{tr("Todas")}</option>{[...new Set(batches.map(b => b.office))].sort().map(v => <option key={v}>{tr(v)}</option>)}</select></label><label className="workshop-search">{tr("Buscar pieza o proveedor")}<input value={search} onChange={e => setSearch(e.target.value)} placeholder={tr("Pieza, modelo, proveedor o factura")}/></label><label className="workshop-delivered"><input type="checkbox" checked={showCancelled} onChange={e => setShowCancelled(e.target.checked)}/>{tr("Ver cancelados")}</label><button onClick={() => void load()}>{tr("Actualizar inventario")}</button></div>
- <div className="workshop-stock-grid">{filtered.map(b => <article key={b.id} className="workshop-stock-card"><span className="eyebrow">{b.office}</span><h3>{b.part}</h3>{b.cancelled && <b>{tr("Pedido cancelado")}</b>}<p>{b.brand} {b.model}</p><strong>{b.cost_known===false?tr('Costo pendiente','Cost unknown'):money(b.unit_cost, b.currency)} <small>{tr("costo unitario")}</small></strong><div className="workshop-stock-counts"><span><b>{verifiedStock(b)?stockAvailable(b):0}</b>{tr("Disponibles")}</span><span><b>{b.reserved}</b>{tr("Reservadas")}</span><span><b>{b.cancelled ? 0 : b.ordered_quantity - b.received_quantity}</b>{tr("Por llegar")}</span></div><p>{tr("Físicas sin reservar")}: {stockAvailable(b)} · {tr(conditionLabels[b.condition??'unknown'])} · {b.inspected ? tr("Verificada") : tr("Por verificar")}{tr(" \u00B7 SKU: ")}{b.sku || '—'}</p><button type="button" disabled={busy} onClick={() => setInspecting(b)}>{tr("Verificar condici\u00F3n y compatibilidad")}</button><p>{tr('Código','Code')}: {b.barcode||b.sku||b.id} · {b.origin==='initial'?tr('Saldo inicial · sin compra','Opening stock · no purchase'):tr('Compra / traslado','Purchase / transfer')}</p>{manager&&b.cost_known===false&&<button type="button" onClick={()=>setCosting(b)}>{tr('Definir costo inicial','Set opening cost')}</button>}<small>{b.supplier} · {b.invoice || tr("Sin referencia")}</small>{!b.cancelled&&b.received_quantity<b.ordered_quantity&&<button disabled={busy} onClick={()=>setMovement({batch:b,action:'receive'})}>{tr('Confirmar recepción','Confirm receipt')}</button>}{manager&&stockAvailable(b)>0&&<div className="workshop-actions"><button disabled={busy} onClick={()=>setMovement({batch:b,action:'transfer'})}>{tr('Trasladar a otra oficina','Transfer to another office')}</button><button disabled={busy} onClick={()=>setMovement({batch:b,action:'supplier_return'})}>{tr('Devolver al proveedor','Return to supplier')}</button></div>}{!b.cancelled && b.received_quantity === 0 && <div className="workshop-actions"><button disabled={busy} onClick={() => setEditing(b)}>{tr("Corregir pedido")}</button><button disabled={busy} onClick={async () => {
-                    if (!confirm('¿Cancelar este pedido sin recepción? Se conservará el historial y no se enviará ningún mensaje al proveedor.'))
-                        return;
-                    setBusy(true);
-                    try {
-                        await api('/api/workshop/inventory-controls', { action: 'cancel', id: b.id, version: b.version });
-                        await load();
-                    }
-                    catch (e) {
-                        setError(String(e));
-                    }
-                    finally {
-                        setBusy(false);
-                    }
-                }}>{tr("Cancelar pedido")}</button></div>}</article>)}</div>{!filtered.length && <p className="workshop-empty">{tr("No hay repuestos en esta selecci\u00F3n. Registra tu primer pedido para comenzar.")}</p>}
-</>} {costing&&<InitialCost batch={costing} onClose={()=>setCosting(null)} onSaved={load}/>} {movement&&<StockMovement batch={movement.batch} action={movement.action} offices={[...new Set(batches.map(b=>b.office))]} onClose={()=>setMovement(null)} onSaved={load}/>} {inspecting && <StockInspection batch={inspecting} onClose={() => setInspecting(null)} onSaved={load}/>} {editing && <EditStock batch={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); void load(); }}/>}</section>;
+
+ <div className="inventory-kpis" aria-label={tr('Resumen filtrado de inventario','Filtered inventory summary')}>
+ {([['available','Disponibles','Available',totals.available],['reserved','Reservadas','Reserved',totals.reserved],['incoming','Por llegar','Incoming',totals.incoming],['low','Bajo mínimo','Below minimum',rules===null?'—':shortages]] as const).map(([state,es,en,value])=><button key={state} className={filters.state===state?'selected':''} aria-pressed={filters.state===state} disabled={state==='low'&&rules===null} onClick={()=>chooseState(state)}><span>{tr(es,en)}</span><strong>{loading&&!inventoryLoaded?'—':value}</strong><small>{state==='low'?tr('referencias / oficina','references / office'):tr('unidades','units')}</small></button>)}
+ </div>
+ <div className="inventory-filter-panel"><div className="inventory-search-row"><label>{tr('Buscar en inventario','Search inventory')}<input type="search" value={filters.search} onChange={e=>update({search:e.target.value})} placeholder={tr('Pieza, modelo, proveedor, factura, SKU o código','Part, model, supplier, invoice, SKU or barcode')}/></label><button disabled={loading||busy} onClick={()=>void load(true)}>{loading?tr('Actualizando…','Refreshing…'):tr('Actualizar inventario')}</button></div><div className="inventory-filter-grid">
+ <label>{tr('Oficina','Office')}<select value={filters.office} onChange={e=>update({office:e.target.value,brand:'',model:'',part:''})}><option value="">{tr('Todas')}</option>{offices.map(v=><option key={v} value={v}>{v}</option>)}</select></label>
+ <label>{tr('Marca','Brand')}<select value={filters.brand} onChange={e=>update({brand:e.target.value,model:'',part:''})}><option value="">{tr('Todas')}</option>{brands.map(v=><option key={v} value={v}>{v}</option>)}</select></label>
+ <label>{tr('Modelo','Model')}<select value={filters.model} onChange={e=>update({model:e.target.value,part:''})}><option value="">{tr('Todos')}</option>{models.map(v=><option key={v} value={v}>{v}</option>)}</select></label>
+ <label>{tr('Pieza / referencia','Part / reference')}<select value={filters.part} onChange={e=>update({part:e.target.value})}><option value="">{tr('Todas')}</option>{parts.map(v=><option key={v} value={v}>{v}</option>)}</select></label>
+ <label>{tr('Estado','Status')}<select value={filters.state} onChange={e=>chooseState(e.target.value as InventoryState)}>{states.map(([v,es,en])=><option key={v} value={v} disabled={v==='low'&&rules===null}>{tr(es,en)}</option>)}</select></label>
+ <label>{tr('Condición','Condition')}<select value={filters.condition} onChange={e=>update({condition:e.target.value})}><option value="">{tr('Todas')}</option>{Object.entries(conditionLabels).map(([v,label])=><option key={v} value={v}>{tr(label)}</option>)}</select></label>
+ </div><div className="inventory-filter-footer"><span>{tr('Vista inicial: solo disponibles. Los agotados y cancelados se consultan por estado.','Default view: available stock. Use the status filter for exhausted or cancelled batches.')}</span><button onClick={()=>{setFilters({...initialInventoryFilters,state:'all'});setPage(1)}}>{tr('Limpiar filtros / ver todos','Clear filters / show all')}</button></div></div>
+ <div className="inventory-utilities"><SupplierSettings/>{rules!==null?<Replenishment batches={batches} rules={selectedRules} onChanged={load} canEdit={manager} expanded={alertsOpen} onExpandedChange={setAlertsOpen}/>:<p role="status">{tr(rulesError||'Consultando alertas…','Loading alerts…')}{rulesError&&<button onClick={()=>void load()}>{tr('Reintentar')}</button>}</p>}</div>
+ <div className="inventory-results" aria-busy={loading}><div className="inventory-results-heading"><div><h3>{tr('Resultados de inventario','Inventory results')}</h3><p aria-live="polite">{filtered.length} {tr('lotes en la selección','batches selected')} · {tr(states.find(s=>s[0]===filters.state)![1],states.find(s=>s[0]===filters.state)![2])}</p></div><label>{tr('Por página','Per page')}<select value={pageSize} onChange={e=>{setPageSize(Number(e.target.value));setPage(1)}}>{[10,25,50].map(v=><option key={v} value={v}>{v}</option>)}</select></label></div>
+ {loading&&!inventoryLoaded?<p className="workshop-empty" role="status">{tr('Cargando inventario…','Loading inventory…')}</p>:visible.length?<>
+ <table className="inventory-table"><caption className="inventory-sr-only">{tr('Lotes filtrados: abrir pieza para ver detalles y acciones','Filtered batches: open a part for details and actions')}</caption><thead><tr>{[['Pieza / modelo','Part / model'],['Oficina','Office'],['Disponibles','Available'],['Reservadas','Reserved'],['Por llegar','Incoming'],['Costo unitario','Unit cost']].map(([es,en])=><th key={es} scope="col">{tr(es,en)}</th>)}</tr></thead><tbody>{visible.map(b=><tr key={b.id}><td><button className="inventory-part-link" onClick={()=>setSelected(b.id)}>{b.part}<span aria-hidden="true">↗</span></button><small>{b.brand} {b.model}{b.sku?' · '+b.sku:''}</small>{b.cancelled?<span className="inventory-status-badge">{tr('Cancelado','Cancelled')}</span>:!b.inspected||b.cost_known===false?<span className="inventory-status-badge">{b.cost_known===false?tr('Costo pendiente','Cost unknown'):tr('Por verificar','Unverified')}</span>:null}</td><td>{b.office}</td><td className="inventory-quantity available">{usableUnits(b)}</td><td className="inventory-quantity">{b.reserved}</td><td className="inventory-quantity">{incomingUnits(b)}</td><td className="inventory-cost">{b.cost_known===false?tr('Costo pendiente','Cost unknown'):money(b.unit_cost,b.currency)}</td></tr>)}</tbody></table>
+ <div className="inventory-mobile-cards">{visible.map(b=><article key={b.id}><div><span>{b.office}</span><h3><button onClick={()=>setSelected(b.id)}>{b.part}</button></h3><p>{b.brand} {b.model}</p></div><div className="inventory-mobile-counts"><span><b>{usableUnits(b)}</b>{tr('Disponibles','Available')}</span><span><b>{b.reserved}</b>{tr('Reservadas','Reserved')}</span><span><b>{incomingUnits(b)}</b>{tr('Por llegar','Incoming')}</span></div><footer><strong>{b.cost_known===false?tr('Costo pendiente','Cost unknown'):money(b.unit_cost,b.currency)}</strong><button onClick={()=>setSelected(b.id)}>{tr('Ver ficha','View details')} →</button></footer></article>)}</div>
+ </>:<div className="workshop-empty"><p>{tr('No hay piezas que coincidan con estos filtros.','No parts match these filters.')}</p>{filters.state==='low'&&<p>{tr('Consulta las alertas de reposición: pueden incluir referencias que todavía no tienen lote.','Check replenishment alerts: some references may not have a batch yet.')}</p>}<button onClick={()=>{setFilters({...initialInventoryFilters,state:'all'});setPage(1)}}>{tr('Ver todos los lotes','Show all batches')}</button></div>}
+ {filtered.length>0&&<nav className="inventory-pagination" aria-label={tr('Páginas del inventario','Inventory pages')}><span>{(currentPage-1)*pageSize+1}–{Math.min(currentPage*pageSize,filtered.length)} {tr('de','of')} {filtered.length}</span><div><button disabled={currentPage===1} onClick={()=>setPage(currentPage-1)}>{tr('Anterior','Previous')}</button><strong>{currentPage} / {pages}</strong><button disabled={currentPage===pages} onClick={()=>setPage(currentPage+1)}>{tr('Siguiente','Next')}</button></div></nav>}
+ </div></>}{selectedBatch&&<StockDetails key={selectedBatch.id} batch={selectedBatch} offices={offices} manager={manager} onClose={()=>setSelected(null)} onSaved={load}/>}</section>
 }
