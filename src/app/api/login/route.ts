@@ -1,11 +1,11 @@
-import {accessReplyFactory,sessionCookieOptions} from '@/lib/access-response';
+import {loginReplyFactory,sessionCookieOptions} from '@/lib/access-response';
 import {createHash} from 'node:crypto';
 import {passwordMatches,sameOrigin,issueSession} from '@/lib/auth';
 import {db,TENANT} from '@/lib/db';
 import {ensureIdentity} from '@/lib/identity';
 import type {Account} from '@/lib/access';
 export async function POST(request:Request){
- const reply=accessReplyFactory();
+ const reply=loginReplyFactory(request);
  if(!sameOrigin(request))return reply({error:'Origen no permitido. Abre el enlace oficial de Servicio Express.'},403,'auth.origin_rejected');
  try{
   if(!process.env.AUTH_SECRET)return reply({error:'Acceso pendiente de configuración'},503,'auth.configuration_missing');

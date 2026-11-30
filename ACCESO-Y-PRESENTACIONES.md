@@ -6,6 +6,10 @@ Es una dirección accesible sin cuenta Google o Vercel; el contenido requiere un
 
 ## Flujo y diagnóstico
 
+El formulario declara POST /api/login también en HTML. Si JavaScript no actúa (desactivado, bloqueado, carga incompleta o envío nativo que omite el manejador), el servidor autentica y responde con redirección303; los errores se muestran desde el servidor, sin depender de React. Nunca autenticar con una query GET. URLs antiguas con campos code/password se redirigen al inicio limpio, sin copiar ni usar sus valores. El cambio de clave también declara POST y, sin la interfaz activa, responde con instrucciones sin modificar la clave.
+
+La captura del titular mostró el formulario enviándose por GET. Se reprodujo con JavaScript desactivado: confirmó el defecto del fallback HTML, no la razón exacta por la que Edge omitió el manejador. Un aviso noscript identifica JavaScript desactivado; un aviso CSS tras12s informa si la interfaz no arrancó aunque JavaScript esté permitido. Permitir scripts para este sitio es necesario para los botones/datos interactivos; el fallback de autenticación no convierte toda la aplicación en una interfaz sin JavaScript. No cambiar políticas de seguridad del navegador automáticamente.
+
 El formulario comprueba credenciales y después consulta una sesión nueva de `/api/me`, sin caché. Navega solo cuando la cuenta coincide. Un límite de 20 segundos evita una espera indefinida. Si la página de destino vuelve a mostrar login, informa el fallo sin entrar en un ciclo de recargas. La ayuda explica enlace, cookies y datos que compartir con IT. La versión visible identifica el código servido.
 
 Las cookies de sesión siguen siendo HttpOnly y Secure en producción. SameSite=Lax permite abrir un enlace de correo/WhatsApp conservando la sesión en una navegación de primer nivel. Las escrituras siguen rechazando orígenes distintos; esto no habilita formularios ni llamadas de terceros. Las sesiones existentes no se revocan por publicar: una cookie antigua Strict conserva su atributo hasta un ingreso nuevo o cambio autorizado de clave.

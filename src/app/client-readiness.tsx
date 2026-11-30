@@ -1,0 +1,7 @@
+/** Server-rendered fallback: it must remain useful when no client script runs. */
+export default function ClientReadiness({signedIn}:{signedIn:boolean}){
+ return <>
+  <noscript><style>{'.client-start-warning{display:none}'}</style><section className="client-support-alert" role="alert"><strong>JavaScript está desactivado / JavaScript is disabled</strong><p>{signedIn?'Acceso confirmado. Para utilizar los botones y cargar los datos, permite JavaScript para este sitio en tu navegador y vuelve a cargar.':'Puedes validar tu cuenta con el formulario. Para utilizar el sistema después de ingresar, permite JavaScript para este sitio y vuelve a cargar.'}</p><p>{signedIn?'Sign-in confirmed. Allow JavaScript for this site and reload to use the application.':'You can verify your account with the form. Allow JavaScript for this site and reload to use the application.'}</p></section></noscript>
+  <section className="client-support-alert client-start-warning" role="alert"><strong>No se activó la interfaz interactiva / Interactive interface did not start</strong><p>El formulario de acceso puede enviarse igualmente. Revisa que JavaScript esté permitido para este sitio y que los archivos de la aplicación no estén bloqueados. No necesitas borrar datos ni cambiar tu clave.</p><p>Sign-in can still be submitted. Check that JavaScript and application files are allowed for this site. You do not need to clear data or change your password.</p><a href="/">Volver a cargar / Reload</a></section>
+ </>;
+}

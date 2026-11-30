@@ -3,7 +3,7 @@ import { useLocale } from "./locale";
 import { useState } from 'react';
 export default function PasswordChange({ code }: {
     code: string;
-}) { const { t: tr } = useLocale(); const [error, setError] = useState(''); const [busy, setBusy] = useState(false); return <main className="login"><section><h1>{tr("Tu cuenta: ")}{code}</h1><p>{tr("Cambia la clave inicial para activar tu acceso personal.")}</p><form onSubmit={async (e) => { e.preventDefault(); const f = new FormData(e.currentTarget); if (f.get('password') !== f.get('repeat')) {
+}) { const { t: tr } = useLocale(); const [error, setError] = useState(''); const [busy, setBusy] = useState(false); return <main className="login"><section><h1>{tr("Tu cuenta: ")}{code}</h1><p>{tr("Cambia la clave inicial para activar tu acceso personal.")}</p><form action="/api/password" method="post" onSubmit={async (e) => { e.preventDefault(); const f = new FormData(e.currentTarget); if (f.get('password') !== f.get('repeat')) {
     setError('Las claves nuevas no coinciden.');
     return;
 } setBusy(true); try {
