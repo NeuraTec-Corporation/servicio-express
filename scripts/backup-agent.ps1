@@ -16,7 +16,12 @@ try {
  try {$config=[Text.Encoding]::UTF8.GetString($clear)|ConvertFrom-Json} finally {[Array]::Clear($clear,0,$clear.Length)}
  if($config.baseUrl -ne $baseUrl -or $config.token -notmatch '^[A-Za-z0-9_-]{43}$' -or $config.passphrase.Length -lt 24){throw 'Configuracion de respaldo no reconocida.'}
  $headers=@{Authorization=('Bearer '+$config.token)}
+ $nextServerCheck=[DateTime]::MinValue
+ $lastScheduledDay=''
  do {
+  $clock=Get-Date
+  if($clock.Hour -eq 21 -and $lastScheduledDay -ne $clock.ToString('yyyy-MM-dd')){$nextServerCheck=[DateTime]::MinValue;$lastScheduledDay=$clock.ToString('yyyy-MM-dd')}
+  if(!$Once -and $clock -lt $nextServerCheck){Start-Sleep -Seconds 60;continue}
   try {
    if(!(Test-Path -LiteralPath $destination -PathType Container)){throw 'DESTINATION_UNAVAILABLE'}
    # Lost acknowledgments are retried before requesting another capture.
@@ -45,8 +50,9 @@ try {
     Remove-Item -LiteralPath (Join-Path $private ('backup-receipt-'+$job+'.json'))
     Write-AgentStatus 'copied_waiting_drive' '' $job
     # A local checksum never proves remote Google Drive upload.
-   }elseif($response.StatusCode -eq 204){Write-AgentStatus 'up_to_date'}else{throw 'CAPTURE_NOT_COMPLETED'}
-  } catch {Write-AgentStatus 'retrying' 'NETWORK_DRIVE_OR_SERVICE_UNAVAILABLE'}
+   }elseif($response.StatusCode -eq 204){Write-AgentStatus 'up_to_date';$nextServerCheck=(Get-Date).AddHours(1)}else{throw 'CAPTURE_NOT_COMPLETED'}
+  } catch {Write-AgentStatus 'retrying' 'NETWORK_DRIVE_OR_SERVICE_UNAVAILABLE';$nextServerCheck=[DateTime]::MinValue}
   if(!$Once){Start-Sleep -Seconds 60}
  } while(!$Once)
 } finally {if($lock){$lock.Dispose()}}
+

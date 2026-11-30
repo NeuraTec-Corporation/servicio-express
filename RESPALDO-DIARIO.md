@@ -2,7 +2,7 @@
 
 ## Funcionamiento preparado
 
-La tarea Windows `NeuraTec Servicio Express Backup` arranca al iniciar sesión y todos los días a las 21:00, hora del equipo IT. `StartWhenAvailable` recupera el disparo omitido. Un agente de instancia única permanece activo y reintenta cada 60 segundos cuando vuelve Windows, la red, Drive o el servidor. No necesita Codex abierto ni consume modelos de IA para ejecutar las copias. Debe existir una sesión del usuario corporativo con Google Drive conectado; una computadora apagada no puede ejecutar el agente local.
+La tarea Windows `NeuraTec Servicio Express Backup` arranca al iniciar sesión y todos los días a las 21:00, hora del equipo IT. `StartWhenAvailable` recupera el disparo omitido. Un agente de instancia única permanece activo y reintenta cada 60 segundos cuando vuelve Windows, la red, Drive o el servidor. Cuando ya no hay copias pendientes consulta el servidor como máximo una vez por hora, evitando mantener la base despierta por comprobaciones cada minuto; la comprobación local de las 21:00 adelanta esa consulta. No necesita Codex abierto ni consume modelos de IA para ejecutar las copias. Debe existir una sesión del usuario corporativo con Google Drive conectado; una computadora apagada no puede ejecutar el agente local.
 
 El servidor selecciona cada conjunto activo de cliente que aún no tenga una copia completada en el día de Nueva York. Una ejecución omitida genera una copia del estado actual al recuperar disponibilidad: no inventa estados de los días en que no pudo capturarlos. Se procesan también solicitudes pendientes anteriores, incluso cuando el conjunto se conservó como versión. La caducidad de una captura se calcula desde `captured_at`, no desde la creación de la solicitud. Confirmar una entrega es idempotente y admite recuperar una captura terminada cuyo acuse se perdió por tiempo de espera.
 
@@ -29,3 +29,4 @@ En la entrega local del 30/11/2026, `outputs/ACTIVAR-RESPALDO-DIARIO.cmd` permit
 Se capturaron los tres espacios activos y las solicitudes anteriores pendientes. Las copias se subieron a la carpeta corporativa, se descargaron de nuevo y se compararon por SHA-256; los archivos también se descifraron para comprobar estructura y relación con el espacio correspondiente. Los identificadores, hashes y comprobaciones están en los registros privados de IT, sin claves.
 
 La programación queda preparada y comprobada sintácticamente. Su registro desde Codex fue rechazado por Windows (`Access to a CIM resource was not available to the client`). Hasta que el instalador termine en la sesión Windows normal y se vea actividad del agente, **no se afirma que el respaldo diario esté activado**. No se contratan servicios ni se modifica ROJAS, POS, datos del negocio o perfiles de navegador.
+
