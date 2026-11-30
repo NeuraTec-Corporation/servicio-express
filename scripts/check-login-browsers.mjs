@@ -17,7 +17,7 @@ try{
    await page.getByLabel('Idioma / Language').selectOption('en');assert.equal(await page.locator('html').getAttribute('lang'),'en');await page.getByLabel('Idioma / Language').selectOption('es');
    await page.unroute('**/api/me');await page.route('**/api/me',r=>r.fulfill({json:{user:{code:'TEST001'}}}));
    await page.locator('form button.primary').click();await page.getByRole('alert').filter({hasText:'La sesión no llegó'}).waitFor();assert.equal(new URL(page.url()).search,'');assert.equal(await page.locator('form button.primary').isEnabled(),true);
-   await page.unroute('**/api/login');await page.route('**/api/login',r=>r.fulfill({status:503,json:{error:'Servicio temporalmente no disponible'}}));await page.locator('form button.primary').click();await page.getByRole('alert').filter({hasText:'Servicio temporalmente no disponible'}).waitFor();
+   await page.unroute('**/api/login');await page.route('**/api/login',r=>r.fulfill({status:503,json:{error:'Servicio temporalmente no disponible'}}));await page.locator('#code').fill('TEST001');await page.locator('#password').fill('test-password');await page.locator('form button.primary').click();await page.getByRole('alert').filter({hasText:'Servicio temporalmente no disponible'}).waitFor();
    assert.deepEqual(errors,[]);console.log(JSON.stringify({browser:name,version:browser.version(),ok:true,checks:['blocked-storage','missing-session','navigation-guard','server-error']}));await context.close();
   }finally{await browser.close()}
  }
