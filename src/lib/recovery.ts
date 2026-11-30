@@ -3,6 +3,7 @@ import {createCipheriv,createDecipheriv,randomBytes,scryptSync} from 'node:crypt
 import {gzipSync,gunzipSync} from 'node:zlib';
 import {workflowSchema,validateWorkflow} from './workshop-v2';
 import {db,tenantId} from './db';
+import {backupSchemasMatch} from './backup-schema';
 export const backupTables=['user_preferences','inventory_counts','operational_signals','customers','workshop_catalog','workshop_suppliers','sources','variants','offers','purchases','sales','management_entries','work_orders','stock_batches','work_order_parts','work_order_quotes','work_order_events','work_order_media','workshop_commands','stock_movements','workshop_ledger_links','stock_reorder_rules'] as const;
 type Table=typeof backupTables[number];
 type Row=Record<string,unknown>;
@@ -50,7 +51,7 @@ export async function recoverBackup(bytes:Buffer,passphrase:string,apply:boolean
  for(const l of a.tables.workshop_ledger_links){const parent=l.kind==='receive'?a.tables.stock_batches:a.tables.work_orders;if(!parent.some(r=>r.id===l.source_id))throw new Error('Referencia financiera incompleta.');}
  return db().begin(async sql=>{
   const current=(await sql`SELECT version FROM schema_migrations ORDER BY version`).map(r=>r.version);
-  if(JSON.stringify(current)!==JSON.stringify(a.migrations))throw new Error('La versión del respaldo difiere del esquema instalado. Se requiere una migración de recuperación; no se aplicó ningún cambio.');
+  if(!backupSchemasMatch(current,a.migrations))throw new Error('La versión del respaldo difiere del esquema instalado. Se requiere una migración de recuperación; no se aplicó ningún cambio.');
   let destination=TENANT;
   if(apply){if(user.role!=='it')throw new Error('Recuperación externa reservada a IT.');await sql`SELECT pg_advisory_xact_lock(812622)`;await sql`SELECT pg_advisory_xact_lock(812623)`;await sql`SELECT pg_advisory_xact_lock(812624)`;const [space]=await sql`SELECT * FROM client_spaces WHERE id=${user.workspace_id!} FOR UPDATE`;if(space.active_tenant!==TENANT)throw new Error('El espacio cambió. Actualiza.');const {newDataset}=await import('./spaces');destination=await newDataset(sql,space.name+' · recuperación externa');}
   const columns=await sql`SELECT table_name,column_name,data_type,is_identity FROM information_schema.columns WHERE table_schema='public' AND table_name IN ${sql([...backupTables])} ORDER BY ordinal_position`;

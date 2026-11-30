@@ -1,0 +1,3 @@
+import {test} from 'node:test';import assert from 'node:assert/strict';import {backupSchemasMatch} from '../src/lib/backup-schema';
+test('Backup timing metadata does not invalidate a complete business archive',()=>{assert.equal(backupSchemasMatch(['008_operations_and_counts.sql','009_client_spaces.sql','010_daily_backup_timing.sql'],['008_operations_and_counts.sql','009_client_spaces.sql']),true)});
+test('Business schema changes still require explicit compatible recovery',()=>{assert.equal(backupSchemasMatch(['008_operations_and_counts.sql','009_client_spaces.sql','010_daily_backup_timing.sql'],['009_client_spaces.sql']),false)});
