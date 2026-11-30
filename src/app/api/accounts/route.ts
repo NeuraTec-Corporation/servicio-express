@@ -13,6 +13,7 @@ export async function POST(request:Request){
    const prefix='SE'+rolePrefixes[role];const rows=await tx`SELECT code FROM app_users WHERE tenant_id=${TENANT} AND role=${role}`;const n=Math.max(0,...rows.map(r=>Number(r.code.slice(prefix.length))||0))+1;if(n>999)throw new Error('Se agotó la numeración de este cargo.');
    const code=prefix+String(n).padStart(3,'0'),password=randomBytes(18).toString('base64url'),id=randomUUID();
    await tx`INSERT INTO app_users(id,tenant_id,code,role,display_name,office,password_hash) VALUES(${id},${TENANT},${code},${role},${input.name.trim()},${input.office.trim()},${hashPassword(password)})`;
+   if(role!=='it')await tx`INSERT INTO space_members(space_id,user_id,role,office) VALUES(${u.workspace_id!},${id},${role},${input.office.trim()})`;
    await tx`INSERT INTO audit_events(tenant_id,actor,action,entity_id,detail) VALUES(${TENANT},${u.code},'account_create',${id},${tx.json({code,role})})`;return {code,password};
   }
   if(!['reset','update'].includes(input.action)||typeof input.id!=='string'||!/^[-a-f0-9]{36}$/.test(input.id))throw new Error('Operación inválida.');

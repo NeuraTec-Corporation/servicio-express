@@ -2,10 +2,10 @@ import {authorizedQuoteTotal} from '@/lib/workshop-operations';
 import {canManage,orderVisible} from '@/lib/access';
 import {NextResponse} from 'next/server';
 import {authenticated,currentUser} from '@/lib/auth';
-import {db,TENANT} from '@/lib/db';
+import {db,tenantId} from '@/lib/db';
 import {ensureWorkshopSchema} from '@/lib/workshop-schema';
 export const runtime='nodejs';export const dynamic='force-dynamic';
-export async function GET(){
+export async function GET(){const TENANT=await tenantId();
  if(!await authenticated())return new Response(null,{status:401});const user=(await currentUser())!;
  try{await ensureWorkshopSchema();const sql=db();const [orders,parts,quotes,events]=await Promise.all([
   sql`SELECT id,public_code,coalesce(data->'workflow'->>'received_at',created_at::text) AS created_at,created_at::text AS registered_at,data->>'brand' AS brand,data->>'model' AS model,data->>'technician' AS technician,data->>'office' AS office,data->>'stage' AS stage,data->'workflow'->'schedule' AS schedule,data->'workflow'->'issues' AS issues,data->'workflow'->'requests' AS requests FROM work_orders WHERE tenant_id=${TENANT} LIMIT 2001`,

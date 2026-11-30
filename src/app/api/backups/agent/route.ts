@@ -7,19 +7,19 @@ async function agent(request:Request){await ensureIdentity();const token=request
 export async function POST(request:Request){
  const a=await agent(request);if(!a)return new Response(null,{status:401});const input=await request.json();const sql=db();await sql`UPDATE backup_agents SET last_seen=now() WHERE id=${a.id} AND tenant_id=${TENANT}`;
  if(input.action==='copied'&&typeof input.id==='string'&&/^[-a-f0-9]{36}$/.test(input.id)){
-  const [job]=await sql`UPDATE external_backups SET status='copied',copied_at=now() WHERE tenant_id=${TENANT} AND id=${input.id} AND agent_id=${a.id} AND status='capturing' AND sha256=${String(input.sha256)} RETURNING id`;return Response.json({ok:!!job},{status:job?200:409});
+  const [job]=await sql`UPDATE external_backups SET status='copied',copied_at=now() WHERE id=${input.id} AND agent_id=${a.id} AND status='capturing' AND sha256=${String(input.sha256)} RETURNING id`;return Response.json({ok:!!job},{status:job?200:409});
  }
  if(input.action!=='capture'||typeof input.passphrase!=='string'||input.passphrase.length<24||input.passphrase.length>128)return new Response(null,{status:400});
- let id:string|undefined;
+ let id:string|undefined;let target=TENANT;
  try{
-  id=await sql.begin(async tx=>{await tx`SELECT pg_advisory_xact_lock(812627)`;await tx`UPDATE external_backups SET status='failed',error='capture_timeout' WHERE tenant_id=${TENANT} AND status='capturing' AND created_at<now()-interval '10 minutes'`;
-   let pendingCreate:string|undefined;const [pending]=await tx`SELECT id FROM external_backups WHERE tenant_id=${TENANT} AND status='pending' ORDER BY created_at LIMIT 1 FOR UPDATE`;
-   if(!pending){const [today]=await tx`SELECT id FROM external_backups WHERE tenant_id=${TENANT} AND status IN ('capturing','copied','verified') AND created_at>now()-interval '23 hours' LIMIT 1`;if(today)return undefined;const job=randomUUID();await tx`INSERT INTO external_backups(id,tenant_id,requested_by,reason) VALUES(${job},${TENANT},'backup_agent','daily')`;pendingCreate=job;}
-   const jobId=pending?.id??pendingCreate;await tx`UPDATE external_backups SET status='capturing',agent_id=${a.id} WHERE tenant_id=${TENANT} AND id=${jobId}`;return String(jobId);
+  id=await sql.begin(async tx=>{await tx`SELECT pg_advisory_xact_lock(812627)`;await tx`UPDATE external_backups SET status='failed',error='capture_timeout' WHERE status='capturing' AND agent_id=${a.id} AND created_at<now()-interval '10 minutes'`;
+   let pendingCreate:string|undefined;const [pending]=await tx`SELECT b.id,b.tenant_id FROM external_backups b JOIN client_spaces w ON w.active_tenant=b.tenant_id WHERE b.status='pending' ORDER BY b.created_at LIMIT 1 FOR UPDATE OF b`;
+   if(!pending){const [space]=await tx`SELECT w.active_tenant FROM client_spaces w WHERE NOT EXISTS(SELECT 1 FROM external_backups b WHERE b.tenant_id=w.active_tenant AND b.status IN ('capturing','copied','verified') AND b.created_at>now()-interval '23 hours') ORDER BY w.created_at LIMIT 1`;if(!space)return undefined;target=space.active_tenant;const job=randomUUID();await tx`INSERT INTO external_backups(id,tenant_id,requested_by,reason) VALUES(${job},${target},'backup_agent','daily')`;pendingCreate=job;}
+   if(pending)target=pending.tenant_id;const jobId=pending?.id??pendingCreate;await tx`UPDATE external_backups SET status='capturing',agent_id=${a.id} WHERE tenant_id=${target} AND id=${jobId}`;return String(jobId);
   });
   if(!id)return new Response(null,{status:204});
-  const {bytes,revision}=await captureBackup(input.passphrase),sha256=createHash('sha256').update(bytes).digest('hex'),md5=createHash('md5').update(bytes).digest('hex'),filename=`servicio-express-${id}.sebackup`;
-  await sql`UPDATE external_backups SET revision=${revision},sha256=${sha256},md5=${md5},bytes=${bytes.length},filename=${filename} WHERE tenant_id=${TENANT} AND id=${id} AND agent_id=${a.id}`;
+  const {bytes,revision}=await captureBackup(input.passphrase,target),sha256=createHash('sha256').update(bytes).digest('hex'),md5=createHash('md5').update(bytes).digest('hex'),filename=`servicio-express-${id}.sebackup`;
+  await sql`UPDATE external_backups SET revision=${revision},sha256=${sha256},md5=${md5},bytes=${bytes.length},filename=${filename} WHERE tenant_id=${target} AND id=${id} AND agent_id=${a.id}`;
   return new Response(new Uint8Array(bytes),{headers:{'Content-Type':'application/octet-stream','X-Backup-Id':id,'X-Backup-Sha256':sha256,'Content-Disposition':`attachment; filename="${filename}"`,'Cache-Control':'no-store'}});
- }catch{if(id)await sql`UPDATE external_backups SET status='failed',error='capture_failed' WHERE tenant_id=${TENANT} AND id=${id}`;return Response.json({error:'No se pudo crear el respaldo completo.'},{status:503})}
+ }catch{if(id)await sql`UPDATE external_backups SET status='failed',error='capture_failed' WHERE tenant_id=${target} AND id=${id}`;return Response.json({error:'No se pudo crear el respaldo completo.'},{status:503})}
 }

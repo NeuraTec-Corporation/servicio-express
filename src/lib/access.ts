@@ -1,6 +1,6 @@
 export const roleLabels={it:'IT · NeuraTec',owner:'Dueños',manager:'Manager',technician:'Técnicos',staff:'Staff'} as const;
 export type Role=keyof typeof roleLabels;
-export type Account={id:string;code:string;role:Role;display_name:string;office:string;active:boolean;must_change:boolean;session_epoch:number};
+export type Account={id:string;code:string;role:Role;display_name:string;office:string;active:boolean;must_change:boolean;session_epoch:number;session_id?:string;workspace_id?:string;tenant_id?:string;workspace_name?:string;workspace_phase?:'preparation'|'live';workspace_kind?:'client'|'demo'|'legacy';workspace_content?:string;workspace_revision?:number};
 export const rolePrefixes:Record<Role,string>={it:'IT',owner:'DUE',manager:'MGR',technician:'TEC',staff:'STF'};
 export function canManage(role:Role){return ['it','owner','manager'].includes(role)}
 export function orderVisible(user:Account,data:{technician?:string;office?:string}){
@@ -9,9 +9,10 @@ export function orderVisible(user:Account,data:{technician?:string;office?:strin
  return (!data.technician||data.technician===user.code||data.technician===user.display_name)&&data.office===user.office;
 }
 export function routeAllowed(role:Role,path:string,method:string,action=''){
+ if(path==='/api/spaces')return true;
  if(path.startsWith('/api/accounts'))return role==='it';
- if(path==='/api/admin/reset')return canManage(role);
- if(path==='/api/admin/recovery')return role==='it';
+ if(path==='/api/admin/reset')return role==='it';
+ if(path==='/api/admin/recovery')return canManage(role);
  if(path.startsWith('/api/backups'))return canManage(role);
  if(method==='DELETE')return canManage(role);
  if(path==='/api/management')return canManage(role);

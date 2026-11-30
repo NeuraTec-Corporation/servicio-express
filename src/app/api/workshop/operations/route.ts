@@ -4,7 +4,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import {NextResponse} from 'next/server';
 import {z} from 'zod';
 import {authenticated,sameOrigin,currentUser} from '@/lib/auth';
-import {db,TENANT} from '@/lib/db';
+import {db,tenantId} from '@/lib/db';
 import {ensureWorkshopSchema} from '@/lib/workshop-schema';
 import {operationInput,quoteTotal,authorizedQuoteTotal} from '@/lib/workshop-operations';
 import type {Workflow} from '@/lib/workshop-v2';
@@ -12,7 +12,7 @@ import {verifyAdminPassword} from '@/lib/admin-auth';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
 class Invalid extends Error {constructor(message:string,public status=400){super(message)}}
-export async function GET(request:Request){
+export async function GET(request:Request){const TENANT=await tenantId();
  if(!await authenticated())return new Response(null,{status:401});const user=(await currentUser())!;
  try{
   await ensureWorkshopSchema();const sql=db();const id=new URL(request.url).searchParams.get('orderId');
@@ -27,7 +27,7 @@ export async function GET(request:Request){
   ]);const settled=(await sql`SELECT entry_id FROM workshop_ledger_links WHERE tenant_id=${TENANT} AND source_id=${id} AND kind='settle'`).length>0;return NextResponse.json({quotes,parts,events,media,settled});
  }catch(e){return NextResponse.json({error:e instanceof Invalid?e.message:'No se pudo consultar la operación del taller'},{status:e instanceof Invalid?e.status:503})}
 }
-export async function POST(request:Request){
+export async function POST(request:Request){const TENANT=await tenantId();
  if(!await authenticated())return new Response(null,{status:401});const user=(await currentUser())!;
  if(!sameOrigin(request))return new Response(null,{status:403});
  try{
@@ -151,7 +151,7 @@ export async function POST(request:Request){
  }catch(e){if(!(e instanceof Invalid)&&!(e instanceof z.ZodError))console.error('Workshop operation failed',{name:e instanceof Error?e.name:'unknown',code:e&&typeof e==='object'&&'code'in e?e.code:undefined});return NextResponse.json({error:e instanceof Invalid?e.message:e instanceof z.ZodError?'Revisa campos, cantidades e importes; usa hasta dos decimales.':'No se pudo guardar la operación. No se aplicaron cambios parciales.'},{status:e instanceof Invalid?e.status:e instanceof z.ZodError?400:503})}
 }
 // Individual deletion is explicit and authenticated; it also enables cleanup of isolated laboratory checks.
-export async function DELETE(request:Request){
+export async function DELETE(request:Request){const TENANT=await tenantId();
  if(!await authenticated())return new Response(null,{status:401});const user=(await currentUser())!;if(!sameOrigin(request))return new Response(null,{status:403});
  try{
   const input=z.object({target:z.enum(['order','batch','settlement']),id:z.uuid(),confirmation:z.literal('BORRAR'),password:z.string().min(1).max(1024)}).parse(await request.json());

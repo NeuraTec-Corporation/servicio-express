@@ -1,10 +1,10 @@
 import {z} from 'zod';import {randomUUID,createHash} from 'node:crypto';
 import {currentUser,sameOrigin} from '@/lib/auth';import {canManage} from '@/lib/access';
-import {db,TENANT} from '@/lib/db';import {ensureWorkshopSchema} from '@/lib/workshop-schema';
+import {db,tenantId} from '@/lib/db';import {ensureWorkshopSchema} from '@/lib/workshop-schema';
 import {countLine,validateCount} from '@/lib/inventory-count';
 class Invalid extends Error{constructor(message:string,public status=400){super(message)}}
-export async function GET(){const u=await currentUser();if(!u||u.must_change)return new Response(null,{status:401});await ensureWorkshopSchema();const rows=await db()`SELECT id,office,status,version,lines,created_by,created_at::text,applied_at::text FROM inventory_counts WHERE tenant_id=${TENANT} ORDER BY created_at DESC LIMIT 101`;return Response.json({counts:rows.filter(r=>canManage(u.role)||r.office===u.office).slice(0,100)})}
-export async function POST(request:Request){const u=await currentUser();if(!u||u.must_change)return new Response(null,{status:401});if(!sameOrigin(request))return new Response(null,{status:403});try{
+export async function GET(){const TENANT=await tenantId();const u=await currentUser();if(!u||u.must_change)return new Response(null,{status:401});await ensureWorkshopSchema();const rows=await db()`SELECT id,office,status,version,lines,created_by,created_at::text,applied_at::text FROM inventory_counts WHERE tenant_id=${TENANT} ORDER BY created_at DESC LIMIT 101`;return Response.json({counts:rows.filter(r=>canManage(u.role)||r.office===u.office).slice(0,100)})}
+export async function POST(request:Request){const TENANT=await tenantId();const u=await currentUser();if(!u||u.must_change)return new Response(null,{status:401});if(!sameOrigin(request))return new Response(null,{status:403});try{
  const v=z.discriminatedUnion('action',[
   z.object({action:z.literal('save'),id:z.uuid(),version:z.number().int().min(0),office:z.string().trim().min(1).max(160),lines:z.array(countLine).max(200)}),
   z.object({action:z.literal('apply'),id:z.uuid(),version:z.number().int().positive(),request_id:z.uuid(),confirmed:z.literal(true)}),

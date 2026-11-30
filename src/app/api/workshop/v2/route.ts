@@ -2,7 +2,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import {z} from 'zod';
 import {currentUser,sameOrigin} from '@/lib/auth';
 import {canManage,orderVisible} from '@/lib/access';
-import {db,TENANT} from '@/lib/db';
+import {db,tenantId} from '@/lib/db';
 import {ensureWorkshopSchema} from '@/lib/workshop-schema';
 import {approvedQuoteLines,acceptedIssues,activeRequests,issueDecision,pendingApproval,receivedQuantity,emptyWorkflow,issueSchema,partRequestSchema,scheduleSchema,approvalCurrent,compatibleStock,verifiedStock,validateWorkflow,resolvedLines,requiredQuantities,partState,type Workflow} from '@/lib/workshop-v2';
 import type {QuoteLine} from '@/lib/workshop-operations';
@@ -11,14 +11,14 @@ export const runtime='nodejs';export const dynamic='force-dynamic';
 const short=z.string().trim().min(1).max(160),text=z.string().trim().max(4000);
 const command=z.object({request_id:z.uuid(),order_id:z.uuid().optional(),version:z.number().int().positive().optional(),action:z.enum(['catalog','supplier','inspect','adopt','issue','request','order_part','receive_part','cancel_request','transition','settings','resolve']),payload:z.record(z.string(),z.unknown()).default({})});
 class Invalid extends Error{constructor(message:string,public status=400){super(message)}}
-export async function GET(request:Request){
+export async function GET(request:Request){const TENANT=await tenantId();
  const user=await currentUser();if(!user||user.must_change)return new Response(null,{status:401});
  await ensureWorkshopSchema();const sql=db();const [catalog,suppliers]=await Promise.all([sql`SELECT id,kind,label_es,label_en FROM workshop_catalog WHERE tenant_id=${TENANT} AND active=true ORDER BY kind,label_es`,sql`SELECT id,slot,name,url,is_placeholder,active FROM workshop_suppliers WHERE tenant_id=${TENANT} ORDER BY slot`]);
  const id=new URL(request.url).searchParams.get('order_id');if(!id)return Response.json({catalog,suppliers});if(!z.uuid().safeParse(id).success)return new Response(null,{status:400});
  const [order]=await sql`SELECT data FROM work_orders WHERE tenant_id=${TENANT} AND id=${id}`;if(!order||!orderVisible(user,order.data))return new Response(null,{status:404});
  if(new URL(request.url).searchParams.get('inventory')==='1'){const rows=await sql`SELECT id,part,brand,model,office,supplier,origin,cost_known,barcode,condition,inspected,sku,compatible_models,cancelled,unit_cost::float8,currency,ordered_quantity,received_quantity,on_hand,reserved,version,created_at::text FROM stock_batches WHERE tenant_id=${TENANT} AND NOT cancelled LIMIT 2001`;if(rows.length>2000)return Response.json({error:'Se requiere paginación del inventario.'},{status:422});return Response.json({batches:rows.filter(b=>compatibleStock(b,order.data)).map(b=>({...b,invoice:''}))});}return Response.json({catalog,suppliers,workflow:order.data.workflow??null});
 }
-export async function POST(request:Request){
+export async function POST(request:Request){const TENANT=await tenantId();
  const user=await currentUser();if(!user||user.must_change)return new Response(null,{status:401});if(!sameOrigin(request))return new Response(null,{status:403});
  try{
   const raw=await request.text();if(Buffer.byteLength(raw)>150000)return new Response(null,{status:413});const input=command.parse(JSON.parse(raw));await ensureWorkshopSchema();const digest=createHash('sha256').update(JSON.stringify(input)).digest('hex');
