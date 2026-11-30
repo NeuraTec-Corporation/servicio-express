@@ -20,6 +20,10 @@ export async function proxy(request:NextRequest){
   if(!['GET','HEAD','OPTIONS'].includes(request.method)&&!sameOrigin(request))return new Response(null,{status:403});
   if(path==='/api/me'||path==='/api/password')return NextResponse.next();
   if(user.must_change)return NextResponse.json({error:'Cambia tu clave inicial para continuar.'},{status:403});
+  const scope=request.headers.get('x-se-space');const expected=`${user.workspace_id}:${user.tenant_id}:${user.workspace_revision}`;
+  if(scope&&scope!==expected||!['GET','HEAD','OPTIONS'].includes(request.method)&&!scope)return reply({error:'El espacio activo cambió. Recarga antes de continuar.'},409,'space.context_changed');
+  if(path==='/api/admin/reset'&&user.role!=='it')return reply({error:'El borrado definitivo está reservado a IT. Usa Espacios y datos para iniciar una versión vacía conservando la anterior.'},403);
+  if(path==='/api/workshop/v2'&&request.method==='POST'&&user.workspace_phase==='live'&&user.role!=='it'){const body=await request.clone().json();if(body.payload?.demo===true)return reply({error:'La demostración está deshabilitada en operación real.'},403)}
   let action='';if(path==='/api/workshop/operations'&&request.method==='POST'){try{action=(await request.clone().json()).action}catch{return new Response(null,{status:400})}}
   if(!routeAllowed(user.role,path,request.method,action))return NextResponse.json({error:'Tu perfil no permite esta operación.'},{status:403});
   return NextResponse.next();

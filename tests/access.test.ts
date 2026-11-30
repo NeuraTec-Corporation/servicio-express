@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {canManage,routeAllowed,phoneKey,orderVisible,type Account} from '../src/lib/access';
 test('roles enforce destructive administration and backup destination privacy',()=>{
- for(const role of ['it','owner','manager','technician','staff'] as const){assert.equal(routeAllowed(role,'/api/admin/reset','POST'),canManage(role));assert.equal(routeAllowed(role,'/api/accounts','GET'),role==='it');assert.equal(routeAllowed(role,'/api/admin/recovery','POST'),role==='it');assert.equal(routeAllowed(role,'/api/backups','GET'),canManage(role))}
+ for(const role of ['it','owner','manager','technician','staff'] as const){assert.equal(routeAllowed(role,'/api/admin/reset','POST'),role==='it');assert.equal(routeAllowed(role,'/api/accounts','GET'),role==='it');assert.equal(routeAllowed(role,'/api/admin/recovery','POST'),canManage(role));assert.equal(routeAllowed(role,'/api/backups','GET'),canManage(role))}
  assert.equal(routeAllowed('staff','/api/workshop/operations','POST','settle'),false);
  assert.equal(routeAllowed('technician','/api/policy','POST'),false);
  const u={role:'technician',office:'Principal',code:'SETEC001',display_name:'Técnico'} as Account;

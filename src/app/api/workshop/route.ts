@@ -3,7 +3,7 @@ import {emptyWorkflow,issueSchema} from '@/lib/workshop-v2';
 import {randomUUID} from 'node:crypto';
 import {NextResponse} from 'next/server';
 import {authenticated,sameOrigin,currentUser} from '@/lib/auth';
-import {db,TENANT} from '@/lib/db';
+import {db,tenantId} from '@/lib/db';
 import {ensureWorkshopSchema} from '@/lib/workshop-schema';
 import {orderInput,publicOrder,validateOrder,type WorkOrder} from '@/lib/workshop';
 import {orderVisible,canManage,phoneKey} from '@/lib/access';
@@ -12,7 +12,7 @@ export const dynamic='force-dynamic';
 function hydrate(row:Record<string,unknown>):WorkOrder {
   return {...row.data as WorkOrder,id:String(row.id),pos_reference:String(row.pos_reference),public_code:String(row.public_code),version:Number(row.version),created_at:String(row.created_at),updated_at:String(row.updated_at)};
 }
-export async function GET(request:Request){
+export async function GET(request:Request){const TENANT=await tenantId();
   if(!await authenticated())return new Response(null,{status:401});
   try{
     await ensureWorkshopSchema();
@@ -23,7 +23,7 @@ export async function GET(request:Request){
     return NextResponse.json({orders:tv?orders.filter(o=>!['front_desk','delivered'].includes(o.stage)).map(publicOrder):orders,asOf:new Date().toISOString()});
   }catch{return NextResponse.json({error:'No se pudo cargar el taller. Reintenta para comprobar la conexión.'},{status:503})}
 }
-export async function POST(request:Request){
+export async function POST(request:Request){const TENANT=await tenantId();
   if(!await authenticated())return new Response(null,{status:401});
   if(!sameOrigin(request))return new Response(null,{status:403});
   try{

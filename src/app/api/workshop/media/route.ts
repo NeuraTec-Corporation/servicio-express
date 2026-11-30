@@ -3,15 +3,15 @@ import {randomUUID} from 'node:crypto';
 import {NextResponse} from 'next/server';
 import {z} from 'zod';
 import {authenticated,sameOrigin,currentUser} from '@/lib/auth';
-import {db,TENANT} from '@/lib/db';
+import {db,tenantId} from '@/lib/db';
 import {ensureWorkshopSchema} from '@/lib/workshop-schema';
 export const runtime='nodejs';export const dynamic='force-dynamic';
-export async function GET(request:Request){
+export async function GET(request:Request){const TENANT=await tenantId();
  if(!await authenticated())return new Response(null,{status:401});const user=(await currentUser())!;
  const id=new URL(request.url).searchParams.get('id');if(!z.uuid().safeParse(id).success)return new Response(null,{status:400});
  try{await ensureWorkshopSchema();const [file]=await db()`SELECT m.original,m.filename,m.media_type,w.data FROM work_order_media m JOIN work_orders w ON w.tenant_id=m.tenant_id AND w.id=m.order_id WHERE m.tenant_id=${TENANT} AND m.id=${id}`;if(!file||!orderVisible(user,file.data))return new Response(null,{status:404});return new Response(new Uint8Array(file.original),{headers:{'Content-Type':file.media_type,'Content-Disposition':`${file.media_type==='application/pdf'?'attachment':'inline'}; filename*=UTF-8''${encodeURIComponent(file.filename)}`,'Content-Security-Policy':"default-src 'none'; sandbox",'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}})}catch{return NextResponse.json({error:'No se pudo recuperar la evidencia'},{status:503})}
 }
-export async function POST(request:Request){
+export async function POST(request:Request){const TENANT=await tenantId();
  if(!await authenticated())return new Response(null,{status:401});const user=(await currentUser())!;if(!sameOrigin(request))return new Response(null,{status:403});
  try{
   if(Number(request.headers.get('content-length'))>4.2*1024*1024)throw new Error('El archivo supera 4 MB.');

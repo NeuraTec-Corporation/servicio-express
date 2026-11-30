@@ -1,9 +1,9 @@
 import {NextResponse} from 'next/server';
 import {authenticated,sameOrigin} from '@/lib/auth';
-import {db,TENANT} from '@/lib/db';
+import {db,tenantId} from '@/lib/db';
 import {assertBulkCurrencies,bulkPolicySchema} from '@/lib/pricing';
 
-export async function POST(request:Request){
+export async function POST(request:Request){const TENANT=await tenantId();
  if(!await authenticated())return new Response(null,{status:401});
  if(!sameOrigin(request))return new Response(null,{status:403});
  try{

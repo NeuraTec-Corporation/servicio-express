@@ -3,15 +3,16 @@ import {z} from 'zod';
 import {authenticated,sameOrigin,currentUser} from '@/lib/auth';
 import {verifyAdminPassword} from '@/lib/admin-auth';
 import {ensureWorkshopSchema} from '@/lib/workshop-schema';
-import {db,TENANT} from '@/lib/db';
+import {db,tenantId} from '@/lib/db';
 import {createBackup,recoverBackup} from '@/lib/recovery';
+import {canManage} from '@/lib/access';
 export const runtime='nodejs';export const dynamic='force-dynamic';export const maxDuration=300;
 const credentials={password:z.string().min(1).max(1024),passphrase:z.string().min(12).max(256)};
-export async function POST(request:Request){
- if(!await authenticated())return new Response(null,{status:401});if((await currentUser())?.role!=='it')return new Response(null,{status:403});if(!sameOrigin(request))return new Response(null,{status:403});
+export async function POST(request:Request){const TENANT=await tenantId();
+ if(!await authenticated())return new Response(null,{status:401});const user=await currentUser();if(!user||!canManage(user.role))return new Response(null,{status:403});if(!sameOrigin(request))return new Response(null,{status:403});
  try{
   await ensureWorkshopSchema();
-  if(request.headers.get('content-type')?.includes('multipart/form-data')){
+  if(request.headers.get('content-type')?.includes('multipart/form-data')){if(user.role!=='it')return new Response(null,{status:403});
    const f=await request.formData();const input=z.object({password:credentials.password,id:z.uuid(),chunk:z.coerce.number().int().min(0).max(63)}).parse(Object.fromEntries(f));
    const denied=await verifyAdminPassword(request,input.password);if(denied)return NextResponse.json({error:denied.error},{status:denied.status});
    const file=f.get('file');if(!(file instanceof File)||!file.size||file.size>2097152)throw new Error('Fragmento de respaldo inválido.');
@@ -27,6 +28,7 @@ export async function POST(request:Request){
    const stream=new ReadableStream({start(c){for(let n=0;n<bytes.length;n+=65536)c.enqueue(new Uint8Array(bytes.subarray(n,n+65536)));c.close()}});
    return new Response(stream,{headers:{'Content-Type':'application/octet-stream','Content-Disposition':`attachment; filename="servicio-express-${new Date().toISOString().slice(0,10)}.sebackup"`,'Cache-Control':'private, no-store'}});
   }
+  if(user.role!=='it')return new Response(null,{status:403});
   if(input.action==='restore'&&input.confirmation!=='RESTAURAR')throw new Error('Escribe RESTAURAR para confirmar. No se borrarán datos existentes.');
   const chunks=await db()`SELECT chunk,content FROM recovery_uploads WHERE tenant_id=${TENANT} AND id=${input.id} ORDER BY chunk`;
   if(chunks.length!==input.chunks||chunks.some((c,i)=>c.chunk!==i))throw new Error('La carga está incompleta. Selecciona de nuevo el archivo.');
