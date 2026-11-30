@@ -1,4 +1,13 @@
 export const english:Record<string,string>={
+ 'La respuesta de acceso no es válida. Abre el enlace oficial y vuelve a intentarlo.':'The sign-in response is invalid. Open the official link and try again.',
+ 'No se pudo completar el acceso. Vuelve a intentarlo.':'Sign-in could not be completed. Try again.',
+ 'La clave fue aceptada, pero no se pudo conservar la sesión. Permite las cookies de este sitio y vuelve a intentarlo.':'Your password was accepted, but the session could not be retained. Allow cookies for this site and try again.',
+ 'La clave fue aceptada, pero el servidor no pudo comprobar la sesión. Vuelve a intentarlo.':'Your password was accepted, but the server could not verify your session. Try again.',
+ 'No se pudo confirmar la cuenta solicitada. Cierra esta pestaña y abre el enlace oficial.':'The requested account could not be confirmed. Close this tab and open the official link.',
+ 'El acceso está tardando demasiado. Comprueba tu conexión y vuelve a intentarlo.':'Sign-in is taking too long. Check your connection and try again.',
+ 'No se pudo conectar. Comprueba tu conexión y vuelve a intentarlo.':'Could not connect. Check your connection and try again.',
+ 'La sesión no llegó a la página de destino. Vuelve a ingresar desde el enlace oficial; si se repite, comparte la referencia con IT.':'The session did not reach the destination page. Sign in through the official link; if it happens again, share the reference with IT.',
+ 'Origen no permitido. Abre el enlace oficial de Servicio Express.':'Origin not allowed. Open the official Servicio Express link.',
  'Catálogo':'Catalog','Revisar listas':'Review lists','Dashboard gerencial':'Management dashboard','Taller':'Workshop','Cuentas':'Accounts','Copia externa':'External backup','Recuperación':'Recovery','Limpiar datos':'Clear data','Cargar lista':'Upload list','Cerrar sesión':'Sign out',
  'Órdenes de trabajo':'Work orders','Inventario':'Inventory','Estadísticas':'Statistics','Actualizar':'Refresh','＋ Nueva orden':'＋ New work order','Abrir panel TV ↗':'Open TV board ↗','Pantalla completa':'Full screen','Oficina':'Office','Técnico':'Technician','Todas las oficinas':'All offices','Todos los técnicos':'All technicians','Buscar equipo':'Find device','Ver entregados':'Show delivered','Abrir orden →':'Open work order →',
  'Recibido':'Received','Diagnóstico':'Diagnosis','En reparación':'Repair in progress','Reparado':'Repaired','Preentrega':'Pre-delivery','Limpieza final':'Final cleaning','Secado':'Drying / curing','Armado':'Assembly','Pruebas':'Testing','Listo para entregar':'Ready for pickup','Entregado':'Delivered',
