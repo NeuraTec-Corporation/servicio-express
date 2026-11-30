@@ -21,6 +21,7 @@ export default function Workspace({ user }: {
     user: Account;
 }) {
     const { t: tr } = useLocale();
+    useEffect(()=>{const url=new URL(location.href);if(url.searchParams.has('access_check')){url.searchParams.delete('access_check');history.replaceState(null,'',url)}},[]);
     const [passwordOpen, setPasswordOpen] = useState(false);
     const [accountsOpen, setAccountsOpen] = useState(false);
     const [backupsOpen, setBackupsOpen] = useState(false);

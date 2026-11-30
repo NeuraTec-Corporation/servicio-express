@@ -8,6 +8,7 @@
     "start": "next start",
     "check": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts",
+    "test:browser": "node scripts/check-login-browsers.mjs",
     "db:migrate": "node --env-file=.env.local scripts/migrate.mjs",
     "prebuild": "node scripts/prepare-reader.mjs",
     "predev": "node scripts/prepare-reader.mjs"
@@ -31,6 +32,7 @@
     "@types/papaparse": "^5.3.16",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
+    "playwright": "1.65.1",
     "tsx": "^4.20.0",
     "typescript": "^5.9.0"
   }
