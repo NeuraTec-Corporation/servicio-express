@@ -4,6 +4,12 @@ import {routeAllowed} from './lib/access';
 import {accessReplyFactory} from './lib/access-response';
 export async function proxy(request:NextRequest){
  const path=request.nextUrl.pathname;
+ if(path==='/'){
+  if(request.nextUrl.searchParams.has('code')||request.nextUrl.searchParams.has('password')){
+   const response=NextResponse.redirect(new URL('/',request.url),303);response.headers.set('Referrer-Policy','no-referrer');response.headers.set('Cache-Control','private, no-store');return response;
+  }
+  return NextResponse.next();
+ }
  if(path==='/api/health'&&(request.method==='GET'||request.method==='HEAD'))return NextResponse.next();
  if(path==='/api/backups/agent')return NextResponse.next();
  if(['/api/login','/api/logout'].includes(path))return NextResponse.next();
@@ -19,4 +25,4 @@ export async function proxy(request:NextRequest){
   return NextResponse.next();
  }catch{return reply({error:'No se pudo comprobar el acceso.'},503,'auth.session_check_failed')}
 }
-export const config={matcher:'/api/:path*'};
+export const config={matcher:['/','/api/:path*']};
