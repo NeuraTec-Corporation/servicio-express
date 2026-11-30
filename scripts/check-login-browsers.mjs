@@ -2,7 +2,7 @@ import {chromium,firefox,webkit} from 'playwright';
 import {spawn} from 'node:child_process';
 import assert from 'node:assert/strict';
 import {setTimeout as delay} from 'node:timers/promises';
-const base='http://127.0.0.1:3110',server=spawn(process.execPath,['node_modules/next/dist/bin/next','start','-p','3110'],{stdio:'ignore'});
+const base='http://localhost:3110',server=spawn(process.execPath,['node_modules/next/dist/bin/next','start','-p','3110'],{stdio:'ignore'});
 const engines=(process.env.LOGIN_ENGINES??'chromium,edge,firefox,webkit').split(',');
 try{
  let ready=false;for(let i=0;i<90;i++){try{if((await fetch(base)).ok){ready=true;break}}catch{}await delay(500)}assert.ok(ready,'Login test server did not start');
