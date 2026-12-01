@@ -22,6 +22,7 @@ try {
   $clock=Get-Date
   if($clock.Hour -eq 21 -and $lastScheduledDay -ne $clock.ToString('yyyy-MM-dd')){$nextServerCheck=[DateTime]::MinValue;$lastScheduledDay=$clock.ToString('yyyy-MM-dd')}
   if(!$Once -and $clock -lt $nextServerCheck){Start-Sleep -Seconds 60;continue}
+  $requestFailed=$false
   try {
    if(!(Test-Path -LiteralPath $destination -PathType Container)){throw 'DESTINATION_UNAVAILABLE'}
    # Lost acknowledgments are retried before requesting another capture.
@@ -51,8 +52,8 @@ try {
     Write-AgentStatus 'copied_waiting_drive' '' $job
     # A local checksum never proves remote Google Drive upload.
    }elseif($response.StatusCode -eq 204){Write-AgentStatus 'up_to_date';$nextServerCheck=(Get-Date).AddHours(1)}else{throw 'CAPTURE_NOT_COMPLETED'}
-  } catch {Write-AgentStatus 'retrying' 'NETWORK_DRIVE_OR_SERVICE_UNAVAILABLE';$nextServerCheck=[DateTime]::MinValue}
+  } catch {$requestFailed=$true;$failureCode=if($_.Exception.Message -in @('DESTINATION_UNAVAILABLE','INVALID_RECEIPT','RECEIPT_FILE_MISMATCH','CHECKSUM_MISMATCH','EXISTING_FILE_MISMATCH','RECEIPT_NOT_ACCEPTED','INVALID_CAPTURE','CAPTURE_NOT_COMPLETED')){$_.Exception.Message}else{'NETWORK_DRIVE_OR_SERVICE_UNAVAILABLE'};Write-AgentStatus 'retrying' $failureCode;$nextServerCheck=[DateTime]::MinValue}
+  if($Once -and $requestFailed){exit 1}
   if(!$Once){Start-Sleep -Seconds 60}
  } while(!$Once)
 } finally {if($lock){$lock.Dispose()}}
-
