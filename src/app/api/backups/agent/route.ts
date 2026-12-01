@@ -1,3 +1,4 @@
+import {verifyCopiedBackups} from '@/lib/drive-backup';
 import {createHash,randomUUID} from 'node:crypto';
 import {db,TENANT} from '@/lib/db';
 import {ensureIdentity} from '@/lib/identity';
@@ -9,6 +10,7 @@ export async function POST(request:Request){
  if(input.action==='copied'&&typeof input.id==='string'&&/^[-a-f0-9]{36}$/.test(input.id)){
   const [job]=await sql`UPDATE external_backups SET status=CASE WHEN status='verified' THEN status ELSE 'copied' END,copied_at=coalesce(copied_at,now()),error=NULL WHERE id=${input.id} AND agent_id=${a.id} AND (status IN ('capturing','copied','verified') OR status='failed' AND error='capture_timeout') AND sha256=${String(input.sha256)} AND bytes>0 RETURNING id`;return Response.json({ok:!!job},{status:job?200:409});
  }
+ if(input.action==='verify')return Response.json(await verifyCopiedBackups());
  if(input.action!=='capture'||typeof input.passphrase!=='string'||input.passphrase.length<24||input.passphrase.length>128)return new Response(null,{status:400});
  let id:string|undefined;let target=TENANT;
  try{

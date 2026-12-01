@@ -35,6 +35,7 @@ try {
     if(!$result.ok){throw 'RECEIPT_NOT_ACCEPTED'}
     Remove-Item -LiteralPath $pending.FullName
    }
+   $verification=Invoke-RestMethod -Uri ($baseUrl+'/api/backups/agent') -Method Post -Headers $headers -ContentType 'application/json' -Body (@{action='verify'}|ConvertTo-Json) -TimeoutSec 60 -MaximumRedirection 0
    $response=Invoke-WebRequest -Uri ($baseUrl+'/api/backups/agent') -Method Post -Headers $headers -ContentType 'application/json' -Body (@{action='capture';passphrase=$config.passphrase}|ConvertTo-Json) -UseBasicParsing -TimeoutSec 180 -MaximumRedirection 0
    if($response.StatusCode -eq 200){
     $job=[string]$response.Headers['X-Backup-Id'];$digest=[string]$response.Headers['X-Backup-Sha256']
@@ -49,6 +50,8 @@ try {
     $ack=Invoke-RestMethod -Uri ($baseUrl+'/api/backups/agent') -Method Post -Headers $headers -ContentType 'application/json' -Body (@{action='copied';id=$job;sha256=$actual}|ConvertTo-Json) -TimeoutSec 30 -MaximumRedirection 0
     if(!$ack.ok){throw 'RECEIPT_NOT_ACCEPTED'}
     Remove-Item -LiteralPath (Join-Path $private ('backup-receipt-'+$job+'.json'))
+    # The service verifies authenticated Google Drive bytes independently of the local copy.
+    $verification=Invoke-RestMethod -Uri ($baseUrl+'/api/backups/agent') -Method Post -Headers $headers -ContentType 'application/json' -Body (@{action='verify'}|ConvertTo-Json) -TimeoutSec 60 -MaximumRedirection 0
     Write-AgentStatus 'copied_waiting_drive' '' $job
     # A local checksum never proves remote Google Drive upload.
    }elseif($response.StatusCode -eq 204){Write-AgentStatus 'up_to_date';$nextServerCheck=(Get-Date).AddHours(1)}else{throw 'CAPTURE_NOT_COMPLETED'}
