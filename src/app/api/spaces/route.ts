@@ -71,7 +71,7 @@ export async function POST(request:Request){
   if(v.action!=='replace'||v.confirmation!=='SUSTITUIR')throw new Error('Previsualiza el alcance y escribe SUSTITUIR.');
   const target=await newDataset(sql,w.name+' · versión activa');if(source)await cloneDataset(sql,source,target);else await seedDirectory(sql,target);
   await remember(sql,w.id,w.active_tenant,'Antes de sustitución completa','before_replace',u.code);
-  await sql`UPDATE client_spaces SET active_tenant=${target},revision=revision+1 WHERE id=${w.id}`;
+  await sql`UPDATE client_spaces SET content_kind=${content},active_tenant=${target},revision=revision+1 WHERE id=${w.id}`;
   await sql`INSERT INTO audit_events(tenant_id,actor,action,entity_id,detail) VALUES(${target},${u.code},'space_full_replaced',${w.id},${sql.json({source,previous:w.active_tenant,counts:sourceCounts})})`;return {ok:true,reload:true};
  });return NextResponse.json(result,{headers:{'Cache-Control':'private, no-store'}});
  }catch(e){const serial=typeof e==='object'&&e!==null&&'code'in e&&e.code==='40001';return Response.json({error:serial?'Hubo otro cambio simultáneo. Actualiza y vuelve a intentarlo.':e instanceof Error?e.message:'No se aplicaron cambios.'},{status:409})}

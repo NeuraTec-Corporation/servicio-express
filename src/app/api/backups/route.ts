@@ -8,10 +8,12 @@ export async function GET(){const TENANT=await tenantId();
  const sql=db();const [revision]=await sql`SELECT revision::text FROM app_data_revision WHERE tenant_id=${TENANT}`;
  const jobs=await sql`SELECT id,status,revision::text,created_at::text,copied_at::text,verified_at::text,consumed_at::text FROM external_backups WHERE tenant_id=${TENANT} ORDER BY created_at DESC LIMIT 10`;
  const eligible=jobs.find(j=>j.status==='verified'&&!j.consumed_at&&j.revision===revision.revision&&Date.parse(j.verified_at)>Date.now()-15*60000);
+ const [heartbeat]=await sql`SELECT max(last_seen)::text AS last_seen FROM backup_agents WHERE tenant_id=${IDENTITY_TENANT} AND active=true`;
+ const agent_last_seen=heartbeat?.last_seen??null;const agent_connected=!!agent_last_seen&&Date.parse(agent_last_seen)>Date.now()-5*60000;
  const settings=u.role==='it'?(await sql`SELECT folder_id,folder_name,desktop_path FROM external_backup_settings WHERE tenant_id=${IDENTITY_TENANT}`)[0]:undefined;
  const agents=u.role==='it'?await sql`SELECT id,active,last_seen::text FROM backup_agents WHERE tenant_id=${IDENTITY_TENANT} ORDER BY created_at DESC`:undefined;
  const files=u.role==='it'?await sql`SELECT id,filename,sha256,md5,bytes::text,drive_file_id FROM external_backups WHERE tenant_id=${TENANT} ORDER BY created_at DESC LIMIT 10`:undefined;
- return Response.json({jobs,eligible:eligible?.id??null,...(settings?{settings,agents,files}:{})});
+ return Response.json({agent_connected,agent_last_seen,jobs,eligible:eligible?.id??null,...(settings?{settings,agents,files}:{})});
 }
 export async function POST(request:Request){const TENANT=await tenantId();
  const u=await currentUser();if(!u||u.must_change||!canManage(u.role)||!sameOrigin(request))return new Response(null,{status:403});
