@@ -5,9 +5,9 @@ type Space={id:string;name:string;phase:'preparation'|'live';kind:string;content
 type Point={id:string;label:string;created_at:string;reason:string};
 type Data={active:string;tenant:string;spaces:Space[];versions:Point[];templates:{id:string;name:string;version:number}[];can_prepare:boolean;is_it:boolean;members:{user_id:string;code:string;role:string;office:string}[];accounts:{id:string;code:string;display_name:string;role:string}[]};
 type Preview={data_revision:string;space:string;source:Record<string,number>;current:Record<string,number>;partial_allowed:boolean};
-export default function SpacesPanel({onClose}:{onClose:()=>void}){
+export default function SpacesPanel({onClose,initialTab='spaces'}:{onClose:()=>void;initialTab?:'spaces'|'versions'}){
  const {t}=useLocale(),dialog=useRef<HTMLDialogElement>(null);
- const [data,setData]=useState<Data|null>(null),[tab,setTab]=useState<'spaces'|'versions'|'access'>('spaces');
+ const [data,setData]=useState<Data|null>(null),[tab,setTab]=useState<'spaces'|'versions'|'access'>(initialTab);
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState('');
  const [name,setName]=useState(''),[kind,setKind]=useState<'client'|'demo'>('client'),[source,setSource]=useState('empty'),[pointName,setPointName]=useState('');
  const [restoreSource,setRestoreSource]=useState('empty'),[module,setModule]=useState('full'),[confirmation,setConfirmation]=useState(''),[preview,setPreview]=useState<Preview|null>(null);
