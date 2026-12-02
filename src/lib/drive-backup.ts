@@ -45,8 +45,9 @@ export async function verifyCopiedBackups(tenant?:string){
  await sql.begin(async tx=>{
   const [lock]=await tx`SELECT pg_try_advisory_xact_lock(812629) AS acquired`;if(!lock.acquired)return;
   const [settings]=await tx`SELECT folder_id FROM external_backup_settings WHERE tenant_id=${TENANT}`;if(!settings)return;
-  const rows=tenant?await tx`SELECT id,sha256,bytes::text FROM external_backups WHERE tenant_id=${tenant} AND status='copied' AND copied_at>now()-interval '1 day' ORDER BY copied_at LIMIT 1`:await tx`SELECT id,sha256,bytes::text FROM external_backups WHERE status='copied' AND copied_at>now()-interval '1 day' ORDER BY copied_at LIMIT 1`;
+  const rows=tenant?await tx`SELECT id,sha256,bytes::text FROM external_backups WHERE tenant_id=${tenant} AND status='copied' AND copied_at>now()-interval '1 day' ORDER BY verification_attempted_at NULLS FIRST,copied_at LIMIT 1`:await tx`SELECT id,sha256,bytes::text FROM external_backups WHERE status='copied' AND copied_at>now()-interval '1 day' ORDER BY verification_attempted_at NULLS FIRST,copied_at LIMIT 1`;
   if(!rows.length)return;
+  for(const row of rows)await tx`UPDATE external_backups SET verification_attempted_at=now() WHERE id=${row.id} AND status='copied'`;
   let token:string;try{token=await readerToken()}catch(e){const code=e instanceof Error&&/^drive_[a-z_]+$/.test(e.message)?e.message:'drive_authorization';for(const row of rows)await tx`UPDATE external_backups SET error=${code} WHERE id=${row.id} AND status='copied'`;return}
   for(const row of rows){
    try{

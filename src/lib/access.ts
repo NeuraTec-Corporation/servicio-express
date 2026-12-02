@@ -1,12 +1,13 @@
+import {canUse,officeAllowed,type PermissionOverrides} from './permissions';
 export const roleLabels={it:'IT · NeuraTec',owner:'Dueños',manager:'Manager',technician:'Técnicos',staff:'Staff'} as const;
 export type Role=keyof typeof roleLabels;
-export type Account={id:string;code:string;role:Role;display_name:string;office:string;active:boolean;must_change:boolean;session_epoch:number;session_id?:string;workspace_id?:string;tenant_id?:string;workspace_name?:string;workspace_phase?:'preparation'|'live';workspace_kind?:'client'|'demo'|'legacy';workspace_content?:string;workspace_revision?:number};
+export type Account={can_admin_companies?:boolean;permissions?:PermissionOverrides;offices?:string[];group_id?:string;id:string;code:string;role:Role;display_name:string;office:string;active:boolean;must_change:boolean;session_epoch:number;session_id?:string;workspace_id?:string;tenant_id?:string;workspace_name?:string;workspace_phase?:'preparation'|'live';workspace_kind?:'client'|'demo'|'legacy';workspace_content?:string;workspace_revision?:number};
 export const rolePrefixes:Record<Role,string>={it:'IT',owner:'DUE',manager:'MGR',technician:'TEC',staff:'STF'};
 export function canManage(role:Role){return ['it','owner','manager'].includes(role)}
 export function orderVisible(user:Account,data:{technician?:string;office?:string}){
- if(canManage(user.role))return true;
- if(user.role==='staff')return data.office===user.office;
- return (!data.technician||data.technician===user.code||data.technician===user.display_name)&&data.office===user.office;
+ if(!officeAllowed(user,data.office))return false;
+ if(canUse(user,'workshop.all_orders')||user.role==='staff')return true;
+ return !data.technician||data.technician===user.code||data.technician===user.display_name;
 }
 export function routeAllowed(role:Role,path:string,method:string,action=''){
  if(path==='/api/spaces')return true;

@@ -1,0 +1,2 @@
+import {test} from 'node:test';import assert from 'node:assert/strict';import ExcelJS from 'exceljs';
+test('Spreadsheet reader and writer remain compatible with patched UUID dependency',async()=>{const book=new ExcelJS.Workbook();book.addWorksheet('Catalog').addRows([['Marca','Modelo','Costo'],['Samsung','Galaxy S24',500]]);const bytes=await book.xlsx.writeBuffer();const restored=new ExcelJS.Workbook();await restored.xlsx.load(bytes);assert.equal(restored.worksheets[0].getCell('C2').value,500);assert.equal(restored.worksheets[0].getCell('B2').value,'Galaxy S24')});

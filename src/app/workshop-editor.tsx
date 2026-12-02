@@ -10,18 +10,19 @@ import WorkshopV2Panel from './workshop-v2-panel';
 import WorkshopIntake from './workshop-intake';
 export default function OrderEditor({order,officeOptions,technicianOptions,onClose,onSaved}:{order?:WorkOrder;officeOptions:string[];technicianOptions:string[];onClose:()=>void;onSaved:()=>void}){
  const {t}=useLocale(),[current,setCurrent]=useState(order),[draft,setDraft]=useState<OrderFields>({...blankOrder(),...order}),[busy,setBusy]=useState(false),[operationsBusy,setOperationsBusy]=useState(false),[error,setError]=useState(''),[directory,setDirectory]=useState<{code:string;display_name:string;office:string}[]>([]),[files,setFiles]=useState<File[]>([]),[active,setActive]=useState('reception'),[operationTab,setOperationTab]=useState('quotes'),[showCode,setShowCode]=useState(false);
+ const createRequest=useRef<string>(crypto.randomUUID());
  const dialog=useRef<HTMLDialogElement>(null),initial=useRef(JSON.stringify({...blankOrder(),...order})),[failures,setFailures]=useState<string[]>(['']);
  const locked=busy||operationsBusy,dirty=JSON.stringify(draft)!==initial.current;
  const field=<K extends keyof OrderFields>(key:K,value:OrderFields[K])=>setDraft(d=>({...d,[key]:value}));
  function close(){if(locked)return;if(dirty&&!confirm(t('Tienes cambios sin guardar. ¿Cerrar la orden?','You have unsaved changes. Close work order?')))return;onClose()}
  useEffect(()=>{dialog.current?.showModal()},[]);
  useEffect(()=>{void fetch('/api/directory').then(r=>r.json()).then(j=>setDirectory(j.users??[]));if(!order)void fetch('/api/me').then(r=>r.json()).then(j=>{if(j.user)setDraft(d=>({...d,office:j.user.office,technician:j.user.role==='technician'?j.user.code:d.technician}))})},[order]);
- async function changed(){const r=await fetch('/api/workshop'),j=await r.json();if(!r.ok)throw Error(j.error);const updated=j.orders.find((o:WorkOrder)=>o.id===current?.id);if(!updated)throw Error('Orden no encontrada');setCurrent(updated);setDraft({...blankOrder(),...updated});initial.current=JSON.stringify({...blankOrder(),...updated})}
+ async function changed(){const r=await fetch('/api/workshop?id='+current?.id),j=await r.json();if(!r.ok)throw Error(j.error);const updated=j.orders.find((o:WorkOrder)=>o.id===current?.id);if(!updated)throw Error('Orden no encontrada');setCurrent(updated);setDraft({...blankOrder(),...updated});initial.current=JSON.stringify({...blankOrder(),...updated})}
  function attach(newFiles:File[]){setFiles(old=>[...old,...newFiles.filter(f=>!old.some(v=>v.name===f.name&&v.size===f.size))].slice(0,12))}
  async function save(e:React.FormEvent){e.preventDefault();if(locked)return;setBusy(true);setError('');try{
   const issues=failures.map(v=>v.trim()).filter(Boolean);if(!current&&!issues.length)throw Error(t('Agrega al menos una falla.','Add at least one issue.'));
   const data=current?draft:{...draft,reported_fault:issues.join('\n'),workflow:{...(draft.workflow??emptyWorkflow()),issues:issues.map(reported=>issueSchema.parse({id:crypto.randomUUID(),reported}))}};
-  const r=await fetch('/api/workshop',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:current?'update':'create',...(current?{id:current.id,version:current.version}:{}),data})}),j=await r.json();if(!r.ok)throw Error(j.error);setCurrent(j.order);setDraft({...blankOrder(),...j.order});initial.current=JSON.stringify({...blankOrder(),...j.order});
+  const r=await fetch('/api/workshop',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:current?'update':'create',...(current?{id:current.id,version:current.version}:{request_id:createRequest.current}),data})}),j=await r.json();if(!r.ok)throw Error(j.error);setCurrent(j.order);setDraft({...blankOrder(),...j.order});initial.current=JSON.stringify({...blankOrder(),...j.order});
   for(const file of files){const f=new FormData();f.set('order_id',j.order.id);f.set('caption',t('Documento o evidencia de recepción','Intake document or evidence'));f.set('file',await compressPhoto(file));const upload=await fetch('/api/workshop/media',{method:'POST',body:f}),result=await upload.json();if(!upload.ok)throw Error(result.error);setFiles(old=>old.filter(v=>v!==file))}
   onSaved();
  }catch(e){setError(e instanceof Error?e.message:String(e))}finally{setBusy(false)}}

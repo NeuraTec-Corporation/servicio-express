@@ -1,4 +1,6 @@
 'use client';
+import WorkshopHistory from './workshop-history';
+
 import { useLocale } from "./locale";
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { approvalStates, partsStates, stages, workshopCounts, type PublicOrder, type WorkOrder } from '@/lib/workshop';
@@ -11,6 +13,8 @@ export default function WorkshopBoard({ tv = false }: {
     tv?: boolean;
 }) {
     const { t: tr } = useLocale();
+    const [directory,setDirectory]=useState<{offices:string[];users:{code:string;office:string;offices?:string[]}[]}>({offices:[],users:[]});
+    useEffect(()=>{if(!tv)void fetch('/api/directory').then(r=>r.json()).then(j=>setDirectory({offices:j.offices??[],users:j.users??[]})).catch(()=>{})},[tv]);
     const [orders, setOrders] = useState<BoardOrder[]>([]);
     const [error, setError] = useState('');
     const [asOf, setAsOf] = useState('');
@@ -30,7 +34,7 @@ export default function WorkshopBoard({ tv = false }: {
             return;
         fetching.current = true;
         try {
-            const r = await fetch(`/api/workshop${tv ? '?view=tv' : ''}`, { cache: 'no-store' });
+            const r = await fetch(`/api/workshop${tv ? '?view=tv' : '?active=1'}`, { cache: 'no-store' });
             if (r.status === 401)
                 throw new Error('Sesión vencida. Abre la aplicación e inicia sesión para continuar.');
             const data = await r.json();
@@ -56,8 +60,8 @@ export default function WorkshopBoard({ tv = false }: {
         }, 30000);
         return () => clearInterval(timer);
     }, [refresh]);
-    const offices = useMemo(() => [...new Set(orders.map(o => o.office))].sort(), [orders]);
-    const technicians = useMemo(() => [...new Set(orders.filter(o => !office || o.office === office).map(o => o.technician))].sort(), [orders, office]);
+    const offices = useMemo(() => [...new Set([...directory.offices,...orders.map(o => o.office)])].sort(), [orders,directory]);
+    const technicians = useMemo(() => [...new Set([...directory.users.filter(u=>!office||u.office===office||u.offices?.includes(office)).map(u=>u.code),...orders.filter(o => !office || o.office === office).map(o => o.technician)])].sort(), [orders, office,directory]);
     const matches = orders.filter(o => (!office || o.office === office) && (!technician || o.technician === technician) && `${o.public_code} ${o.brand} ${o.model} ${'customer_phone' in o ? o.customer_phone : ''} ${'customer_phone' in o ? o.customer_phone.replace(/[^0-9]/g, '') : ''} ${'customer_name' in o ? o.customer_name : ''} ${'pos_reference' in o ? o.pos_reference : ''}`.toLocaleLowerCase().includes(search.toLocaleLowerCase()));
     const filtered=matches.filter(o=>!['front_desk','delivered'].includes(o.stage));const archive=matches.filter(o=>['front_desk','delivered'].includes(o.stage)&&(!historyStatus||o.stage===historyStatus));
     const counts = workshopCounts(filtered);
@@ -84,7 +88,7 @@ export default function WorkshopBoard({ tv = false }: {
     {!loading && !filtered.length ? <section className="workshop-empty"><span aria-hidden="true">▤</span><h2>{orders.length ? tr("No hay equipos con estos filtros") : tr("Tu taller comienza aqu\u00ED")}</h2><p>{tv ? tr("Las \u00F3rdenes activas aparecer\u00E1n cuando el t\u00E9cnico las registre.") : tr("Registra el cliente y su tel\u00E9fono para empezar el seguimiento.")}</p>{!tv && !orders.length && <button className="primary" onClick={() => setEditor('new')}>{tr("Registrar primera orden")}</button>}</section> : <div className="workshop-grid">{shown.map(order => <article key={order.id} className={`workshop-card stage-${order.stage}`}><header><span className="workshop-code">{order.public_code}</span><span className={`workshop-status stage-${order.stage}`}>{tr(stages[order.stage])}</span></header><h2>{order.brand} {order.model}</h2><p className="workshop-assignment">{order.office} · {order.technician}</p><div className="workshop-card-flags"><span className={`workshop-flag parts-${order.parts_state}`}>{tr(partsStates[order.parts_state])}</span>{order.approval_state !== 'pos' && <span className={`workshop-flag approval-${order.approval_state}`}>{tr(approvalStates[order.approval_state])}</span>}</div><div className="workshop-card-bottom"><div><small>{tr("Tiempo restante estimado")}</small><strong>{order.estimated_minutes === null ? tr("Por confirmar") : order.estimated_minutes === 0 ? tr("En revisi\u00F3n final") : tr("{0} min", undefined, [order.estimated_minutes])}</strong></div>{!tv && 'pos_reference' in order && <div className="card-quick-actions"><button onClick={() => setEditor(order)}>{tr("Abrir orden \u2192")}</button><button type="button" className="handoff-button" disabled={order.stage!=='ready'} onClick={()=>setHandoff({order,to:'front_desk'})}>{tr('Entregar a recepción','Hand over to front desk')}</button></div>}</div></article>)}</div>}
     <p className="workshop-footnote">{tv ? tr("El tiempo mostrado es una estimaci\u00F3n del t\u00E9cnico y puede cambiar seg\u00FAn pruebas o repuestos.") : tr("Las esperas de piezas y autorizaci\u00F3n pueden coincidir en un mismo equipo. Reserva y confirma el consumo de las piezas desde la ficha de cada orden.")}</p>
     </>}
-    {!tv&&section==='orders'&&<section id="workshop-history" className="workshop-history"><h2>{tr('Recepción e histórico de entregas','Front desk and delivery history')}</h2><p>{tr('Fuera del taller. Recepción confirma la entrega final; usa los filtros de teléfono, nombre, oficina o técnico para buscar.','Outside the workshop. Front desk confirms final pickup; use phone, name, office or technician filters to search.')}</p><label>{tr('Mostrar','Show')}<select value={historyStatus} onChange={e=>setHistoryStatus(e.target.value)}><option value="front_desk">{tr('En recepción · pendiente de cliente','At front desk · awaiting customer')}</option><option value="delivered">{tr('Entregados al cliente','Delivered to customer')}</option><option value="">{tr('Todos los entregados por taller','All workshop handovers')}</option></select></label><div className="history-table"><table><thead><tr>{['Código','Equipo','Cliente','Teléfono','Oficina','Estado','Taller → recepción','Recepción → cliente','Acciones'].map(s=><th key={s}>{tr(s)}</th>)}</tr></thead><tbody>{archive.map(o=>'customer_name'in o&&<tr key={o.id}><td>{o.public_code}</td><td>{o.brand} {o.model}</td><td>{o.customer_name}</td><td>{o.customer_phone}</td><td>{o.office}</td><td>{tr(stages[o.stage])}</td><td>{o.handoff?.front_desk_at?new Date(o.handoff.front_desk_at).toLocaleString():'—'}<small>{o.handoff?.front_desk_by}</small></td><td>{o.handoff?.client_at?new Date(o.handoff.client_at).toLocaleString():'—'}<small>{o.handoff?.client_by}</small></td><td><button type="button" onClick={()=>setEditor(o)}>{tr('Ver ficha','View work order')}</button>{o.stage==='front_desk'&&<button type="button" className="primary" onClick={()=>setHandoff({order:o,to:'client'})}>{tr('Entregar al cliente','Deliver to customer')}</button>}</td></tr>)}</tbody></table>{!archive.length&&<p>{tr('Sin entregas con estos filtros.','No handovers match these filters.')}</p>}</div></section>}
+    {!tv&&section==='orders'&&<WorkshopHistory key={asOf} office={office} technician={technician} search={search} onOpen={setEditor} onDeliver={order=>setHandoff({order,to:'client'})}/>}
     {handoff&&<HandoffDialog order={handoff.order} to={handoff.to} onClose={()=>setHandoff(null)} onSaved={async()=>{await refresh();setNotice(handoff.to==='front_desk'?'Equipo entregado a recepción; salió del taller.':'Entrega al cliente registrada en el histórico.')}}/>}
     {editor && <OrderEditor order={editor === 'new' ? undefined : editor} officeOptions={offices} technicianOptions={technicians} onClose={() => setEditor(null)} onSaved={() => { setEditor(null); setNotice('Orden guardada. El panel TV se actualizará automáticamente.'); void refresh(); }}/>}
   </div>;

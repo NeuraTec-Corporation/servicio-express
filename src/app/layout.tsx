@@ -1,3 +1,4 @@
+import './company-admin.css';
 import {LocaleProvider} from './locale';
 import type {Metadata} from 'next';
 import './globals.css';
