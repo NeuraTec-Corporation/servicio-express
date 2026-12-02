@@ -20,5 +20,5 @@ export async function POST(request:Request){
   }
   await sql`DELETE FROM login_attempts WHERE key=${key}`;
   const token=await issueSession(user as Account);const response=reply({ok:true},200,'auth.session_issued');response.cookies.set('se_session',token,sessionCookieOptions);return response;
- }catch{return reply({error:'Servicio temporalmente no disponible'},503,'auth.service_unavailable')}
+ }catch(e){if(e instanceof Error&&e.message==='ACCOUNT_WITHOUT_SPACE')return reply({error:'Tu cuenta no tiene una empresa asignada. Contacta a IT.'},403,'auth.no_space');return reply({error:'Servicio temporalmente no disponible'},503,'auth.service_unavailable')}
 }

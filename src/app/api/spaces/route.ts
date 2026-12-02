@@ -1,7 +1,7 @@
 import {NextResponse} from 'next/server';
 import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
-import {currentUser,sameOrigin} from '@/lib/auth';
+import {currentUser,sameOrigin,passwordMatches} from '@/lib/auth';
 import {db,TENANT} from '@/lib/db';
 import {canPrepare,canStart,partialTables} from '@/lib/spaces-policy';
 import {businessTables,cloneDataset,counts,newDataset,remember,seedDirectory,spacesFor} from '@/lib/spaces';
@@ -10,7 +10,7 @@ const inputSchema=z.object({action:z.enum(['switch','create','save','preview','r
 export async function GET(){
  const u=await currentUser();if(!u||u.must_change)return new Response(null,{status:401});
  const sql=db();const [spaces,versions,templates,members,accounts]=await Promise.all([spacesFor(u.id,u.role==='it'),sql`SELECT id,label,reason,created_by,created_at::text FROM space_versions WHERE space_id=${u.workspace_id!} ORDER BY created_at DESC LIMIT 100`,sql`SELECT id,name,version FROM demo_templates ORDER BY version DESC`,sql`SELECT m.user_id,m.role,m.office,u.code,u.display_name FROM space_members m JOIN app_users u ON u.id=m.user_id WHERE m.space_id=${u.workspace_id!}`,u.role==='it'?sql`SELECT id,code,display_name,role FROM app_users WHERE tenant_id=${TENANT} AND active=true ORDER BY code`:Promise.resolve([])]);
- return Response.json({active:u.workspace_id,tenant:u.tenant_id,spaces,versions,templates,members,accounts,can_prepare:canPrepare(u),is_it:u.role==='it'},{headers:{'Cache-Control':'private, no-store'}});
+ return Response.json({active:u.workspace_id,tenant:u.tenant_id,spaces,versions:canPrepare(u)?versions:[],templates:canPrepare(u)?templates:[],members:u.role==='it'?members:members.filter(m=>m.user_id===u.id),accounts,can_prepare:canPrepare(u),is_it:u.role==='it'},{headers:{'Cache-Control':'private, no-store'}});
 }
 export async function POST(request:Request){
  const u=await currentUser();if(!u||u.must_change)return new Response(null,{status:401});if(!sameOrigin(request))return new Response(null,{status:403});
@@ -18,21 +18,23 @@ export async function POST(request:Request){
  const v=inputSchema.parse(await request.json());const result=await db().begin('isolation level serializable',async sql=>{
   await sql`SELECT pg_advisory_xact_lock(812622)`;await sql`SELECT pg_advisory_xact_lock(812623)`;await sql`SELECT pg_advisory_xact_lock(812624)`;
   const [w]=await sql`SELECT * FROM client_spaces WHERE id=${u.workspace_id!} FOR UPDATE`;if(!w)throw new Error('Espacio no disponible.');
-  const isIT=u.role==='it';const prepare=isIT||(['owner','manager'].includes(u.role)&&w.phase==='preparation');
+  const isIT=u.role==='it';const prepare=canPrepare({...u,workspace_phase:w.phase});
   if(v.action==='switch'){
    if(!v.space_id)throw new Error('Selecciona un espacio.');const [allowed]=await sql`SELECT w.id FROM client_spaces w LEFT JOIN space_members m ON m.space_id=w.id AND m.user_id=${u.id} WHERE w.id=${v.space_id} AND (${isIT} OR m.user_id IS NOT NULL)`;if(!allowed)throw new Error('Espacio no autorizado.');
    await sql`UPDATE app_sessions SET space_id=${allowed.id} WHERE id=${u.session_id!} AND user_id=${u.id}`;return {ok:true,reload:true};
   }
   if(v.action==='grant'){
    if(!isIT||!v.user_id||!v.role||!v.office)throw new Error('Solo IT asigna accesos por cliente.');const [account]=await sql`SELECT id FROM app_users WHERE id=${v.user_id} AND tenant_id=${TENANT} AND active=true AND role<>'it'`;if(!account)throw new Error('Cuenta no disponible.');
-   await sql`INSERT INTO space_members(space_id,user_id,role,office) VALUES(${w.id},${v.user_id},${v.role},${v.office}) ON CONFLICT(space_id,user_id) DO UPDATE SET role=excluded.role,office=excluded.office`;
+   const [custom]=await sql`SELECT profile_id,permission_overrides,offices FROM space_members WHERE space_id=${w.id} AND user_id=${v.user_id}`;if(custom&&(custom.profile_id||Object.keys(custom.permission_overrides).length||custom.offices.length>1))throw new Error('Usa Empresas y permisos para modificar una cuenta con accesos personalizados.');await sql`INSERT INTO company_offices(id,space_id,name) VALUES(${randomUUID()},${w.id},${v.office}) ON CONFLICT(space_id,name) DO UPDATE SET active=true`;
+   await sql`INSERT INTO space_members(space_id,user_id,role,office) VALUES(${w.id},${v.user_id},${v.role},${v.office}) ON CONFLICT(space_id,user_id) DO UPDATE SET role=excluded.role,office=excluded.office,offices=jsonb_build_array(excluded.office),access_version=space_members.access_version+1`;
    await sql`INSERT INTO audit_events(tenant_id,actor,action,entity_id,detail) VALUES(${w.active_tenant},${u.code},'space_access_granted',${v.user_id},${sql.json({space:w.id,role:v.role,office:v.office})})`;return {ok:true};
   }
   if(!prepare)throw new Error('Operación real: las herramientas de demostración y sustitución están reservadas a IT.');
   if(v.action==='create'){
-   if(!v.name)throw new Error('Escribe el nombre del cliente o demo.');const id=randomUUID(),tenant=await newDataset(sql,v.name);let copied={};
+   if(!v.name)throw new Error('Escribe el nombre del cliente o demo.');const id=randomUUID(),tenant=await newDataset(sql,v.name);await sql`INSERT INTO business_groups(id,name) VALUES(${id},${v.name})`;if(!isIT)await sql`INSERT INTO group_owners(group_id,user_id) VALUES(${id},${u.id})`;let copied={};
    if(v.template_id){const [t]=await sql`SELECT id FROM demo_templates WHERE id=${v.template_id}`;if(!t)throw new Error('Plantilla no disponible.');copied=await cloneDataset(sql,t.id,tenant)}else await seedDirectory(sql,tenant);
-   await sql`INSERT INTO client_spaces(id,name,active_tenant,kind,content_kind) VALUES(${id},${v.name},${tenant},${v.kind??'client'},${v.template_id?'demo':'client'})`;
+   await sql`INSERT INTO client_spaces(id,name,active_tenant,group_id,kind,content_kind) VALUES(${id},${v.name},${tenant},${id},${v.kind??'client'},${v.template_id?'demo':'client'})`;
+   await sql`INSERT INTO company_offices(id,space_id,name) VALUES(${randomUUID()},${id},${u.office})`;
    if(!isIT)await sql`INSERT INTO space_members(space_id,user_id,role,office) VALUES(${id},${u.id},${u.role},${u.office})`;
    await sql`UPDATE app_sessions SET space_id=${id} WHERE id=${u.session_id!} AND user_id=${u.id}`;
    await sql`INSERT INTO audit_events(tenant_id,actor,action,entity_id,detail) VALUES(${tenant},${u.code},'space_created',${id},${sql.json({template:v.template_id??null,copied})})`;return {ok:true,reload:true};
@@ -40,6 +42,7 @@ export async function POST(request:Request){
   if(v.revision!==w.revision)throw new Error('El espacio cambió. Actualiza antes de continuar.');
   if(v.action==='start'){
    if(!canStart({...u,workspace_kind:w.kind,workspace_phase:w.phase})||w.phase==='live'||v.confirmation!=='INICIAR')throw new Error('Escribe INICIAR en un espacio de cliente en preparación.');
+   const accounts=await sql`SELECT u.code,u.password_hash FROM app_users u JOIN space_members m ON m.user_id=u.id WHERE m.space_id=${w.id} AND u.active=true`;if(accounts.some(a=>passwordMatches('1234567',a.password_hash)))throw new Error('Hay cuentas con clave de laboratorio. IT debe asignar claves privadas antes de iniciar operación real.');
    const [demo]=await sql`SELECT 1 FROM sources WHERE tenant_id=${w.active_tenant} AND supplier='Mayorista DEMO ficticio' UNION ALL SELECT 1 FROM work_orders WHERE tenant_id=${w.active_tenant} AND public_code LIKE 'SE-DEMO-%' LIMIT 1`;if(demo||w.content_kind==='demo')throw new Error('Este espacio todavía contiene escenarios DEMO. Conserva un punto e inicia una versión vacía para cargar los datos reales antes del inicio.');
    const tenant=await newDataset(sql,w.name+' · antes de inicio real');await cloneDataset(sql,w.active_tenant,tenant);await remember(sql,w.id,tenant,'Antes de inicio real','before_live',u.code);
    await sql`UPDATE client_spaces SET content_kind='client',phase='live',started_at=now(),revision=revision+1 WHERE id=${w.id}`;

@@ -1,3 +1,4 @@
+import {officeAllowed,canUse} from '@/lib/permissions';
 import {approvedQuoteLines,pendingApproval,authorizationSchema,approvalCurrent,compatibleStock,verifiedStock,resolvedLines,partState} from '@/lib/workshop-v2';
 import {canManage,orderVisible} from '@/lib/access';
 import {createHash,randomUUID} from 'node:crypto';
@@ -20,11 +21,11 @@ export async function GET(request:Request){const TENANT=await tenantId();
   if(batchId){
    if(!z.uuid().safeParse(batchId).success)throw new Invalid('Lote inválido');
    const [batch]=await sql`SELECT id,office FROM stock_batches WHERE tenant_id=${TENANT} AND id=${batchId}`;
-   if(!batch||(!canManage(user.role)&&batch.office!==user.office))throw new Invalid('Lote no disponible',404);
+   if(!batch||(!officeAllowed(user,batch.office)))throw new Invalid('Lote no disponible',404);
    const movements=await sql`SELECT id,kind,quantity,created_at::text FROM stock_movements WHERE tenant_id=${TENANT} AND batch_id=${batchId} ORDER BY created_at DESC,id DESC LIMIT 51`;
    return NextResponse.json({movements:movements.slice(0,50),more:movements.length>50});
   }
-  if(!id){const batches=await sql`SELECT id,part,brand,model,office,supplier,invoice,cancelled,origin,cost_known,barcode,condition,inspected,sku,compatible_models,unit_cost::float8,currency,ordered_quantity,received_quantity,on_hand,reserved,version,created_at::text FROM stock_batches WHERE tenant_id=${TENANT} ORDER BY created_at DESC LIMIT 2001`;if(batches.length>2000)throw new Invalid('Se requiere paginar el inventario antes de ampliar el reporte.',422);return NextResponse.json({batches:canManage(user.role)?batches:batches.filter(b=>b.office===user.office)})}
+  if(!id){const batches=await sql`SELECT id,part,brand,model,office,supplier,invoice,cancelled,origin,cost_known,barcode,condition,inspected,sku,compatible_models,unit_cost::float8,currency,ordered_quantity,received_quantity,on_hand,reserved,version,created_at::text FROM stock_batches WHERE tenant_id=${TENANT} ORDER BY created_at DESC LIMIT 2001`;if(batches.length>2000)throw new Invalid('Se requiere paginar el inventario antes de ampliar el reporte.',422);return NextResponse.json({batches:batches.filter(b=>officeAllowed(user,b.office))})}
   if(!z.uuid().safeParse(id).success)throw new Invalid('Orden inválida');
   const [visible]=await sql`SELECT data FROM work_orders WHERE tenant_id=${TENANT} AND id=${id}`;if(!visible||!orderVisible(user,visible.data))throw new Invalid('Orden no disponible',404);
   const [quotes,parts,events,media]=await Promise.all([
@@ -32,7 +33,7 @@ export async function GET(request:Request){const TENANT=await tenantId();
    sql`SELECT p.id,p.batch_id,b.part,b.office,p.quantity,p.state,p.unit_cost::float8,p.currency FROM work_order_parts p JOIN stock_batches b ON b.tenant_id=p.tenant_id AND b.id=p.batch_id WHERE p.tenant_id=${TENANT} AND p.order_id=${id} ORDER BY p.created_at`,
    sql`SELECT id::text,action,detail,stage,paused,created_at::text FROM work_order_events WHERE tenant_id=${TENANT} AND order_id=${id} ORDER BY created_at,id`,
    sql`SELECT id,filename,media_type,caption,issue_id,request_id,evidence_kind,created_at::text FROM work_order_media WHERE tenant_id=${TENANT} AND order_id=${id} ORDER BY created_at DESC`,
-  ]);const settled=(await sql`SELECT entry_id FROM workshop_ledger_links WHERE tenant_id=${TENANT} AND source_id=${id} AND kind='settle'`).length>0;return NextResponse.json({quotes,parts,events,media,settled});
+  ]);const settled=(await sql`SELECT entry_id FROM workshop_ledger_links WHERE tenant_id=${TENANT} AND source_id=${id} AND kind='settle'`).length>0;return NextResponse.json({quotes,parts,events,media:canUse(user,'files.read')?media:[],settled});
  }catch(e){return NextResponse.json({error:e instanceof Invalid?e.message:'No se pudo consultar la operación del taller'},{status:e instanceof Invalid?e.status:503})}
 }
 export async function POST(request:Request){const TENANT=await tenantId();
@@ -46,11 +47,11 @@ export async function POST(request:Request){const TENANT=await tenantId();
    await sql`SELECT pg_advisory_xact_lock(812624)`;
    const [command]=await sql`SELECT digest FROM workshop_commands WHERE tenant_id=${TENANT} AND id=${input.request_id}`;
    if(command){if(command.digest!==digest)throw new Invalid('Identificador de operación reutilizado con otros datos',409);return {ok:true,replayed:true}}
-   if(input.action==='batch'){if(!canManage(user.role)&&input.office!==user.office)throw new Invalid('Oficina no autorizada',403);
+   if(input.action==='batch'){if(!officeAllowed(user,input.office))throw new Invalid('Oficina no autorizada',403);
     await sql`INSERT INTO stock_batches ${sql({id:randomUUID(),tenant_id:TENANT,part:input.part,brand:input.brand,model:input.model,office:input.office,supplier:input.supplier,invoice:input.invoice,unit_cost:input.unit_cost,currency:input.currency,ordered_quantity:input.ordered_quantity})}`;
    }else if(input.action==='receive'||input.action==='transfer'||input.action==='supplier_return'){
     const [batch]=await sql`SELECT * FROM stock_batches WHERE tenant_id=${TENANT} AND id=${input.batch_id} FOR UPDATE`;
-    if(!batch||(!canManage(user.role)&&batch.office!==user.office))throw new Invalid('Lote no disponible',404);
+    if(!batch||(!officeAllowed(user,batch.office)))throw new Invalid('Lote no disponible',404);
     if(batch.cancelled)throw new Invalid('El pedido fue cancelado.');
     if(batch.version!==input.batch_version)throw new Invalid('El lote cambió. Actualiza antes de recibir.',409);
     if(input.action==='receive'){if((await sql`SELECT id FROM work_orders WHERE tenant_id=${TENANT} AND EXISTS(SELECT 1 FROM jsonb_array_elements(coalesce(data->'workflow'->'requests','[]'::jsonb)) r WHERE r->>'batch_id'=${batch.id})`).length)throw new Invalid('Recibe esta pieza desde su orden vinculada para comparar fotos y registrar cantidades parciales.');
@@ -123,7 +124,7 @@ export async function POST(request:Request){const TENANT=await tenantId();
      }
      const batchId=input.action==='reserve'?input.batch_id:allocation!.batch_id;
      const [batch]=await sql`SELECT * FROM stock_batches WHERE tenant_id=${TENANT} AND id=${batchId} FOR UPDATE`;
-     if(!batch||(!canManage(user.role)&&batch.office!==user.office))throw new Invalid('Lote no disponible',404);
+     if(!batch||(!officeAllowed(user,batch.office)))throw new Invalid('Lote no disponible',404);
     if(batch.cancelled)throw new Invalid('El pedido fue cancelado.');
      const quantity=input.action==='reserve'?input.quantity:allocation!.quantity;
      if(input.action!=='return'){if(batch.cost_known===false)throw new Invalid('Define el costo inicial del lote antes de reservar.');if(workflow&&(batch.cost_known===false||!verifiedStock(batch)||!compatibleStock(batch,order.data)||workflow.requests.some((r)=>r.status!=='cancelled'&&r.batch_id===batch.id&&r.condition!==batch.condition)))throw new Invalid('Verifica condición y compatibilidad del lote antes de asignarlo.');
@@ -179,7 +180,7 @@ export async function DELETE(request:Request){const TENANT=await tenantId();
     await sql`INSERT INTO audit_events(tenant_id,actor,action,entity_id,detail) VALUES(${TENANT},${user.code},'workshop_delete',${input.id},${sql.json({order,quotes,events,allocations})})`;
     await sql`DELETE FROM work_order_media WHERE tenant_id=${TENANT} AND order_id=${input.id}`;await sql`DELETE FROM work_order_events WHERE tenant_id=${TENANT} AND order_id=${input.id}`;await sql`DELETE FROM work_order_quotes WHERE tenant_id=${TENANT} AND order_id=${input.id}`;await sql`DELETE FROM work_order_parts WHERE tenant_id=${TENANT} AND order_id=${input.id}`;await sql`UPDATE stock_movements SET order_id=NULL WHERE tenant_id=${TENANT} AND order_id=${input.id}`;await sql`DELETE FROM work_orders WHERE tenant_id=${TENANT} AND id=${input.id}`;
    }else{
-    const [batch]=await sql`SELECT * FROM stock_batches WHERE tenant_id=${TENANT} AND id=${input.id} FOR UPDATE`;if(!batch||(!canManage(user.role)&&batch.office!==user.office))throw new Invalid('Lote no disponible',404);
+    const [batch]=await sql`SELECT * FROM stock_batches WHERE tenant_id=${TENANT} AND id=${input.id} FOR UPDATE`;if(!batch||(!officeAllowed(user,batch.office)))throw new Invalid('Lote no disponible',404);
     if(batch.cancelled)throw new Invalid('El pedido fue cancelado.');
     if((await sql`SELECT id FROM work_orders WHERE tenant_id=${TENANT} AND EXISTS(SELECT 1 FROM jsonb_array_elements(coalesce(data->'workflow'->'requests','[]'::jsonb)) r WHERE r->>'batch_id'=${input.id})`).length)throw new Invalid('Lote vinculado a una solicitud V2; conserva su trazabilidad.');
     if((await sql`SELECT id FROM work_order_parts WHERE tenant_id=${TENANT} AND batch_id=${input.id}`).length)throw new Invalid('El lote está vinculado con órdenes; conserva su trazabilidad.');

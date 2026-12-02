@@ -1,3 +1,4 @@
+import {canUse,officeAllowed} from '@/lib/permissions';
 import {z} from 'zod';import {randomUUID} from 'node:crypto';
 import {currentUser,sameOrigin} from '@/lib/auth';import {canManage,orderVisible} from '@/lib/access';
 import {db,tenantId,TENANT as IDENTITY_TENANT} from '@/lib/db';import {ensureWorkshopSchema} from '@/lib/workshop-schema';
@@ -10,13 +11,13 @@ export async function GET(){const TENANT=await tenantId();const u=await currentU
  manager?sql`SELECT coalesce(sum(octet_length(original)),0)::float8 AS bytes FROM work_order_media WHERE tenant_id=${TENANT}`:Promise.resolve([]),
  manager?sql`SELECT status,verified_at::text,created_at::text FROM external_backups WHERE tenant_id=${TENANT} ORDER BY created_at DESC LIMIT 20`:Promise.resolve([]),
  manager?sql`SELECT max(last_seen)::text AS last_seen,count(*) FILTER(WHERE active)::int AS active FROM backup_agents WHERE tenant_id=${IDENTITY_TENANT}`:Promise.resolve([])
- ]);const alerts:Alert[]=[];const add=(a:Alert)=>alerts.push(a),orders=raw.filter(r=>orderVisible(u,r.data));
+ ]);const alerts:Alert[]=[];const add=(a:Alert)=>alerts.push(a),orders=raw.filter(r=>canUse(u,'workshop.read')&&orderVisible(u,r.data));
  if(raw.length>2000)add({key:'capacity',level:'critical',title:'Volumen de órdenes requiere paginación',title_en:'Work order volume requires pagination',detail:'El piloto alcanzó el límite de consulta; no uses totales incompletos.',detail_en:'The pilot reached its query limit; do not use incomplete totals.',target:'support'});
  const pending=orders.filter(o=>o.data.approval_state==='pending'||o.data.workflow?.authorization?.items.some((i:{status:string})=>i.status==='pending')).length;
  if(pending)add({key:'approval',level:'info',title:'Autorizaciones pendientes',title_en:'Pending approvals',detail:`${pending} órdenes necesitan respuesta del cliente.`,detail_en:`${pending} work orders need a customer response.`,target:'workshop'});
  const bad=orders.filter(o=>o.data.parts_state==='nonconforming').length;if(bad)add({key:'nonconforming',level:'warning',title:'Repuestos no conformes',title_en:'Nonconforming parts',detail:`${bad} órdenes requieren comparar o sustituir piezas.`,detail_en:`${bad} work orders need part comparison or replacement.`,target:'workshop'});
  const partial=orders.filter(o=>o.data.workflow?.requests.some((r:{status:string})=>r.status==='partial')).length;if(partial)add({key:'partial',level:'info',title:'Entregas parciales pendientes',title_en:'Pending partial receipts',detail:`${partial} órdenes tienen unidades por llegar.`,detail_en:`${partial} work orders have outstanding units.`,target:'workshop'});
- const visibleStock=stock.filter(s=>manager||s.office===u.office),unverified=visibleStock.reduce((n,s)=>n+s.unverified,0),unknown=visibleStock.reduce((n,s)=>n+s.unknown,0);
+ const visibleStock=stock.filter(s=>canUse(u,'inventory.read')&&officeAllowed(u,s.office)),unverified=visibleStock.reduce((n,s)=>n+s.unverified,0),unknown=visibleStock.reduce((n,s)=>n+s.unknown,0);
  if(unverified)add({key:'stock-inspection',level:'warning',title:'Inventario por verificar',title_en:'Inventory needs inspection',detail:`${unverified} lotes con existencias no tienen inspección confirmada.`,detail_en:`${unverified} batches with stock need confirmed inspection.`,target:'inventory'});
  if(unknown)add({key:'stock-cost',level:'warning',title:'Costos iniciales pendientes',title_en:'Initial costs pending',detail:`${unknown} lotes necesitan costo antes de presupuestar o reparar.`,detail_en:`${unknown} batches need a cost before estimating or repair.`,target:'inventory'});
  if(manager){const verified=jobs.find(j=>j.status==='verified'&&j.verified_at),age=verified?(Date.now()-Date.parse(verified.verified_at))/3600000:null;
