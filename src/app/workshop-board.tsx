@@ -1,4 +1,6 @@
 'use client';
+import dynamic from 'next/dynamic';
+const WorkshopIntelligence=dynamic(()=>import('./workshop-intelligence'));
 import WorkshopHistory from './workshop-history';
 
 import { useLocale } from "./locale";
@@ -78,8 +80,8 @@ export default function WorkshopBoard({ tv = false }: {
     const shown = tv ? filtered.slice((tvPage % tvPages) * 8, (tvPage % tvPages + 1) * 8) : filtered;
     return <div ref={root} className={`workshop ${tv ? 'workshop-tv' : ''}`}>
     <div className="workshop-heading"><div><span className="eyebrow">{tr("SERVICIO EXPRESS / ")}{tv ? tr("SEGUIMIENTO DE EQUIPOS") : tr("CONTROL DEL TALLER")}</span><h1>{tv ? tr("As\u00ED avanza tu equipo") : tr("Cada equipo, en su etapa.")}</h1><p>{tv ? tr("Consulta el c\u00F3digo de seguimiento de tu orden.") : tr("Diagn\u00F3stico, piezas y ejecuci\u00F3n con b\u00FAsqueda por tel\u00E9fono y nombre del cliente.")}</p></div><div className="workshop-actions">{tv ? <button onClick={() => { void root.current?.requestFullscreen().catch(() => setError('Usa la opción de pantalla completa de tu navegador.')); }}>{tr("Pantalla completa")}</button> : <><a className="workshop-link" href="/taller/tv" target="_blank" rel="noopener noreferrer">{tr("Abrir panel TV \u2197")}</a><button className="primary" onClick={() => setEditor('new')}>{tr("\uFF0B Nueva orden")}</button></>}<button onClick={async() => {await refresh();setNotice('Datos del taller actualizados.')}} disabled={loading}>{tr("Actualizar")}</button></div></div>
-    {!tv && <div className="workshop-tabs" role="group" aria-label={tr("Secciones del taller")}>{[['orders', 'Órdenes de trabajo'], ['inventory', 'Inventario'], ['insights', 'Estadísticas']].map(([id, label]) => <button key={id} type="button" className={section === id ? 'active' : ''} onClick={() => setSection(id)}>{tr(label)}</button>)}</div>}
-    {section === 'inventory' && !tv ? <WorkshopInventory /> : section === 'insights' && !tv ? <WorkshopInsights /> : <>
+    {!tv && <div className="workshop-tabs" role="group" aria-label={tr("Secciones del taller")}>{[['orders', 'Órdenes de trabajo'], ['inventory', 'Inventario'], ['insights', 'Estadísticas'], ['intelligence', 'Taller inteligente']].map(([id, label]) => <button key={id} type="button" className={section === id ? 'active' : ''} onClick={() => setSection(id)}>{tr(label,id==='intelligence'?'Workshop intelligence':undefined)}</button>)}</div>}
+    {section === 'intelligence' && !tv ? <WorkshopIntelligence orders={orders.filter((o):o is WorkOrder=>'pos_reference' in o)}/> : section === 'inventory' && !tv ? <WorkshopInventory /> : section === 'insights' && !tv ? <WorkshopInsights /> : <>
     {error && <div role="alert" className="error banner">{tr(error)} {asOf && 'Los datos visibles corresponden a la última actualización correcta.'}</div>}
     {notice && <p role="status" className="banner success">{tr(notice)}</p>}
     <section aria-label={tr("Resumen del taller")} className="workshop-kpis">{[[counts.active, 'Equipos activos', 'active'], [counts.waitingParts, 'Esperando piezas', 'parts'], [counts.waitingApproval, 'Por autorizar', 'approval'], [counts.ready, 'Listos para entregar', 'ready']].map(([value, label, tone]) => <div key={label} className={`workshop-kpi ${tone}`}><span>{tr(label)}</span><strong>{value}</strong></div>)}</section>
