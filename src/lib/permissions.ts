@@ -44,6 +44,8 @@ export function routePermission(path:string,method:string,action=''):Permission|
 
  const read=['GET','HEAD','OPTIONS'].includes(method);
 
+ if(path==='/api/workshop/guides')return 'knowledge.read';
+
  if(path==='/api/workshop/intelligence')return read?'knowledge.read':['case','review','archive'].includes(action)?'knowledge.manage':'knowledge.assess';
 
  if(path==='/api/offers'||path==='/api/history'||path.startsWith('/api/source/'))return 'catalog.read';
