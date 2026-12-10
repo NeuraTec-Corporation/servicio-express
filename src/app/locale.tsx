@@ -11,3 +11,5 @@ export function LocaleProvider({children,version='local'}:{children:React.ReactN
  return <LocaleContext.Provider value={value}><div className="language-bar"><span>Servicio Express · {version}</span><label>{t('Idioma','Language')}<select aria-label="Idioma / Language" value={language} onChange={e=>setLanguage(e.target.value as Language)}><option value="es">Español</option><option value="en">English</option></select></label></div>{children}</LocaleContext.Provider>;
 }
 export const useLocale=()=>useContext(LocaleContext);
+
+export function LanguageSelector(){const {language,setLanguage,t}=useLocale();return <label className="fusion-language">{t('Idioma','Language')}<select aria-label="Idioma / Language" value={language} onChange={e=>setLanguage(e.target.value as Language)}><option value="es">Español</option><option value="en">English</option></select></label>}
