@@ -1,3 +1,4 @@
+body:has(.fusion-shell){padding-top:0}
 body:has(.fusion-shell) .language-bar{display:none}
 .fusion-shell{max-width:1800px;margin:auto;--fusion-purple:#6746bd;--fusion-border:#dde2ee;color:#19283e}
 .fusion-shell button{font:inherit;cursor:pointer}
