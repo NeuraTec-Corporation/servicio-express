@@ -3,8 +3,8 @@ import {createCipheriv,createDecipheriv,randomBytes,scryptSync} from 'node:crypt
 import {gzipSync,gunzipSync} from 'node:zlib';
 import {workflowSchema,validateWorkflow} from './workshop-v2';
 import {db,tenantId} from './db';
-import {backupSchemasMatch,upgradeIntelligenceArchive} from './backup-schema';
-export const backupTables=['user_preferences','inventory_counts','operational_signals','customers','workshop_catalog','workshop_suppliers','sources','variants','offers','purchases','sales','management_entries','work_orders','stock_batches','work_order_parts','work_order_quotes','work_order_events','work_order_media','workshop_commands','stock_movements','workshop_ledger_links','stock_reorder_rules','technical_cases','workshop_assessments'] as const;
+import {backupSchemasMatch,upgradeIntelligenceArchive,upgradeSupplierArchive} from './backup-schema';
+export const backupTables=['supplier_directory','user_preferences','inventory_counts','operational_signals','customers','workshop_catalog','workshop_suppliers','sources','variants','offers','purchases','sales','management_entries','work_orders','stock_batches','work_order_parts','work_order_quotes','work_order_events','work_order_media','workshop_commands','stock_movements','workshop_ledger_links','stock_reorder_rules','technical_cases','workshop_assessments'] as const;
 type Table=typeof backupTables[number];
 type Row=Record<string,unknown>;
 type Archive={workspace?:{id:string;name:string;phase:string;kind:string;content_kind?:string};format:'servicio-express-backup-v1';created_at:string;tenant:string;migrations:string[];tables:Record<Table,Row[]>;audit:Row[]};
@@ -19,7 +19,7 @@ function decryptBackup(bytes:Buffer,passphrase:string):Archive {
  let decoded:unknown;try{const key=scryptSync(passphrase,bytes.subarray(4,20),32);const cipher=createDecipheriv('aes-256-gcm',key,bytes.subarray(20,32));cipher.setAAD(magic);cipher.setAuthTag(bytes.subarray(32,48));const compressed=Buffer.concat([cipher.update(bytes.subarray(48)),cipher.final()]);decoded=JSON.parse(gunzipSync(compressed,{maxOutputLength:256*1024*1024}).toString('utf8'))}catch{throw new Error('No se pudo abrir: clave de respaldo incorrecta o archivo dañado.');}
  if(!decoded||typeof decoded!=='object')throw new Error('Respaldo inválido');const a=decoded as Archive;
  if(a.format!=='servicio-express-backup-v1'||!a.tables||!Array.isArray(a.migrations)||!Array.isArray(a.audit))throw new Error('Formato u organización del respaldo incorrectos.');
- upgradeIntelligenceArchive(a);
+ upgradeIntelligenceArchive(a);upgradeSupplierArchive(a);
  let count=a.audit.length;for(const table of backupTables){const rows=a.tables[table];if(!Array.isArray(rows))throw new Error(`Falta la tabla ${table}`);count+=rows.length;for(const r of rows){if(!r||typeof r!=='object'||Array.isArray(r)||r.tenant_id!==a.tenant)throw new Error('El respaldo contiene registros de otra organización.');}}
  if(a.audit.some(r=>!r||r.tenant_id!==a.tenant||typeof r.actor!=='string'||typeof r.action!=='string'||typeof r.entity_id!=='string'||typeof r.created_at!=='string'||!Number.isFinite(Date.parse(r.created_at))))throw new Error('Auditoría de respaldo inválida.');
  if(count>100000)throw new Error('El respaldo supera el volumen del recuperador del piloto.');return a;
