@@ -1,4 +1,5 @@
 'use client';
+import {SupplierPicker} from './supplier-directory';
 import { useLocale } from "./locale";
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Candidate } from '@/lib/domain';
@@ -91,7 +92,7 @@ export default function ImportUpload({ supplier, setSupplier, onPrepared }: {
         }
     }
     return <form className="import-upload" onSubmit={e => { e.preventDefault(); void prepare(); }}>
-  <label>{tr("Proveedor")}<input name="supplier" value={supplier} onChange={e => setSupplier(e.target.value)} required maxLength={150} placeholder={tr("Nombre del proveedor")} disabled={busy}/></label>
+  <SupplierPicker value={supplier} onChange={setSupplier} disabled={busy}/>
   <section aria-label={tr("Cargar documento o captura")} className={`document-drop${dragging ? ' dragging' : ''}`} onDragOver={e => { e.preventDefault(); if (!busy)
         setDragging(true); }} onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node))
         setDragging(false); }} onDrop={e => { e.preventDefault(); setDragging(false); selectFile(Array.from(e.dataTransfer.files)); }}>

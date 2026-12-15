@@ -1,6 +1,7 @@
 import type {Account,Role} from './access';
 
 export const permissionLabels={
+ 'suppliers.read':['Consultar proveedores','View suppliers'],'suppliers.manage':['Crear y corregir proveedores','Create and edit suppliers'],
 
  'knowledge.read':['Consultar conocimiento técnico','View technical knowledge'], 'knowledge.manage':['Incorporar y revisar conocimiento','Import and review knowledge'], 'knowledge.assess':['Evaluar y emitir proformas preliminares','Assess and issue preliminary estimates'],
 
@@ -30,7 +31,7 @@ export type Permission=keyof typeof permissionLabels;
 
 export type PermissionOverrides=Partial<Record<Permission,boolean>>;
 
-const management=new Set<Permission>(['spaces.prepare','system.diagnostics','catalog.import','catalog.price','management.read','management.write','inventory.manage','backups.request','recovery.export','scope.all_offices','workshop.all_orders']);
+const management=new Set<Permission>(['suppliers.manage','spaces.prepare','system.diagnostics','catalog.import','catalog.price','management.read','management.write','inventory.manage','backups.request','recovery.export','scope.all_offices','workshop.all_orders']);
 
 export function defaultPermissions(role:Role):Record<Permission,boolean>{return Object.fromEntries(Object.keys(permissionLabels).map(key=>[key,['workshop.technical','knowledge.manage','knowledge.assess'].includes(key)?role!=='staff':management.has(key as Permission)?['it','owner','manager'].includes(role):true])) as Record<Permission,boolean>}
 
@@ -43,6 +44,7 @@ export function officeAllowed(user:Account,office?:string){return canUse(user,'s
 export function routePermission(path:string,method:string,action=''):Permission|null{
 
  const read=['GET','HEAD','OPTIONS'].includes(method);
+ if(path==='/api/suppliers')return read?'suppliers.read':'suppliers.manage';
 
  if(path==='/api/workshop/guides')return 'knowledge.read';
 

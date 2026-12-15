@@ -10,6 +10,7 @@ import { api, Offer } from '@/lib/ui-data';
 import Catalog from './catalog';
 import PasswordChange from './password-change';
 import { type Account } from '@/lib/access';
+import SupplierDirectory from './supplier-directory';
 import FusionShell from './fusion-shell';
 import AccountsPanel from './accounts-panel';
 import BackupStatus from './backup-status';
@@ -27,6 +28,7 @@ export default function Workspace({ user }: {
 }) {
     const { t: tr } = useLocale();
     useEffect(()=>{const url=new URL(location.href);if(url.searchParams.has('access_check')){url.searchParams.delete('access_check');history.replaceState(null,'',url)}},[]);
+    const [suppliersOpen,setSuppliersOpen]=useState(false);
     const [systemOpen,setSystemOpen]=useState(false);
     const [companyOpen,setCompanyOpen]=useState(false);
     const [spacesOpen,setSpacesOpen]=useState(false);
@@ -55,7 +57,7 @@ export default function Workspace({ user }: {
         }
     }, []);
     useEffect(() => { void refresh(); }, [refresh]);
-    return <FusionShell user={user} view={view} onNavigate={setView} onAction={action=>{if(action==='profile')setPasswordOpen(true);else if(action==='company')setCompanyOpen(true);else if(action==='accounts')setAccountsOpen(true);else if(action==='backup')setBackupsOpen(true);else if(action==='recovery')setRecoveryOpen(true);else if(action==='reset')setResetOpen(true);else if(action==='spaces')setSpacesOpen(true);else if(action==='system')setSystemOpen(true)}}>{systemOpen&&<SystemStatus onClose={()=>setSystemOpen(false)}/>}{companyOpen&&<CompanyAdmin active={user.workspace_id!} onClose={()=>setCompanyOpen(false)}/>}{spacesOpen&&<SpacesPanel onClose={()=>setSpacesOpen(false)}/>}
+    return <FusionShell user={user} view={view} onNavigate={setView} onAction={action=>{if(action==='profile')setPasswordOpen(true);else if(action==='company')setCompanyOpen(true);else if(action==='accounts')setAccountsOpen(true);else if(action==='backup')setBackupsOpen(true);else if(action==='recovery')setRecoveryOpen(true);else if(action==='reset')setResetOpen(true);else if(action==='spaces')setSpacesOpen(true);else if(action==='system')setSystemOpen(true);else if(action==='suppliers')setSuppliersOpen(true)}}>{suppliersOpen&&<SupplierDirectory onClose={()=>setSuppliersOpen(false)} onChanged={()=>void refresh()}/>}{systemOpen&&<SystemStatus onClose={()=>setSystemOpen(false)}/>}{companyOpen&&<CompanyAdmin active={user.workspace_id!} onClose={()=>setCompanyOpen(false)}/>}{spacesOpen&&<SpacesPanel onClose={()=>setSpacesOpen(false)}/>}
     {error && <div className="error banner" role="alert">{tr(error)}<button onClick={() => void refresh()}>{tr("Reintentar")}</button></div>}{notice && <div className="banner success" role="status">{tr(notice)}<button className="icon-button" aria-label={tr("Cerrar aviso")} onClick={() => setNotice('')}><Icon name="close"/></button></div>}
 
     {view === 'workshop' ? <WorkshopBoard key={generation}/> : view === 'dashboard' ? <ManagementDashboard key={generation} onNotice={setNotice}/> : view === 'catalog' ? <Catalog onPoliciesSaved={updates => setOffers(current => applyPricingUpdates(current, updates))} offers={offers} loading={loading} onReload={() => void refresh()} onImport={() => setView('import')} onError={setError} onNotice={setNotice}/> : <main className="import-main"><div className="page-heading"><div><span className="eyebrow">{tr("SERVICIO EXPRESS / IMPORTACI\u00D3N")}</span><h1>{tr("De la lista al cat\u00E1logo.")}</h1><p>{tr("Revisa cada precio antes de publicarlo.")}</p></div><button onClick={() => setView('catalog')}>{tr("Volver al cat\u00E1logo")}</button></div><Importer demoAllowed={user.role==='it'||user.workspace_phase!=='live'} existing={offers} onPublished={() => { setView('catalog'); setNotice('Precios revisados publicados. Las ofertas anteriores se conservaron en el historial.'); void refresh(); }} onError={setError}/></main>}{passwordOpen && <dialog open className="manager-dialog"><button onClick={() => setPasswordOpen(false)}>{tr("Cerrar perfil")}</button><PasswordChange code={user.code}/></dialog>}{accountsOpen && <AccountsPanel onClose={() => setAccountsOpen(false)}/>} {backupsOpen && <BackupStatus isIT={user.role === 'it'} onClose={() => setBackupsOpen(false)}/>} {recoveryOpen && <RecoveryPanel onClose={() => setRecoveryOpen(false)}/>}{resetOpen && <DataReset onClose={() => setResetOpen(false)} onCleared={() => { setResetOpen(false); setGeneration(v => v + 1); setOffers([]); setView('catalog'); setNotice('Limpieza completada. El acceso y la auditoría se conservaron.'); void refresh(); }}/>}</FusionShell>;

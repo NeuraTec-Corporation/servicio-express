@@ -8,3 +8,9 @@ export function upgradeIntelligenceArchive(a:{migrations:string[];tables:Record<
  for(const q of a.tables.work_order_quotes)q.proposal=null;
  a.migrations.push('013_workshop_intelligence.sql');a.migrations.sort();
 }
+
+export function upgradeSupplierArchive(a:{migrations:string[];tables:Record<string,Record<string,unknown>[]>}){
+ if(a.migrations.includes('014_supplier_directory.sql'))return;
+ // Legacy names are preserved. Insert triggers rebuild the directory on application.
+ a.tables.supplier_directory=[];a.migrations.push('014_supplier_directory.sql');a.migrations.sort();
+}
