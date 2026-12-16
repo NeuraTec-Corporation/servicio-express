@@ -11,14 +11,14 @@ import {orderVisible,canManage,phoneKey} from '@/lib/access';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
 function hydrate(row:Record<string,unknown>):WorkOrder {
-  return {...row.data as WorkOrder,id:String(row.id),pos_reference:String(row.pos_reference),public_code:String(row.public_code),version:Number(row.version),created_at:String(row.created_at),updated_at:String(row.updated_at)};
+  return {...row.data as WorkOrder,id:String(row.id),pos_reference:String(row.pos_reference),public_code:String(row.public_code),business_code:String(row.business_code??''),version:Number(row.version),created_at:String(row.created_at),updated_at:String(row.updated_at)};
 }
 export async function GET(request:Request){const TENANT=await tenantId();
   if(!await authenticated())return new Response(null,{status:401});
   try{
     await ensureWorkshopSchema();
     const params=new URL(request.url).searchParams;const tv=params.get('view')==='tv',active=tv||params.get('active')==='1',selected=params.get('id')??'';if(selected&&!/^[a-f0-9-]{36}$/.test(selected))return new Response(null,{status:400});
-    const rows=await db()`SELECT id,public_code,pos_reference,data,version,created_at::text,updated_at::text FROM work_orders WHERE tenant_id=${TENANT} AND (${!active} OR data->>'stage' NOT IN ('front_desk','delivered')) AND (${selected}='' OR id::text=${selected}) ORDER BY updated_at DESC LIMIT 2001`;
+    const rows=await db()`SELECT id,public_code,business_code,pos_reference,data,version,created_at::text,updated_at::text FROM work_orders WHERE tenant_id=${TENANT} AND (${!active} OR data->>'stage' NOT IN ('front_desk','delivered')) AND (${selected}='' OR id::text=${selected}) ORDER BY updated_at DESC LIMIT 2001`;
     if(rows.length>2000)return NextResponse.json({error:'El taller supera 2.000 órdenes. Se requiere paginación antes de mostrar totales.'},{status:422});
     const user=(await currentUser())!;const orders=rows.map(hydrate).filter(o=>orderVisible(user,o));
     return NextResponse.json({orders:tv?orders.filter(o=>!['front_desk','delivered'].includes(o.stage)).map(publicOrder):orders,asOf:new Date().toISOString()});
@@ -35,8 +35,8 @@ export async function POST(request:Request){const TENANT=await tenantId();
     const result=await db().begin(async sql=>{
       await sql`SELECT pg_advisory_xact_lock(812624)`;
       const id=input.action==='create'?(input.request_id??randomUUID()):input.id;
-      if(input.action==='create'&&input.request_id){const [prior]=await sql`SELECT digest FROM workshop_commands WHERE tenant_id=${TENANT} AND id=${input.request_id}`;if(prior){if(prior.digest!==createDigest)return {error:'La solicitud ya se usó con otros datos. Reabre la recepción.',status:409};const [saved]=await sql`SELECT id,public_code,pos_reference,data,version,created_at::text,updated_at::text FROM work_orders WHERE tenant_id=${TENANT} AND id=${id}`;if(!saved||!orderVisible(user,saved.data))return {error:'Solicitud no disponible.',status:409};return {order:hydrate(saved),replayed:true};}}
-      const before=input.action==='update'?(await sql`SELECT id,public_code,pos_reference,data,version,created_at::text,updated_at::text FROM work_orders WHERE tenant_id=${TENANT} AND id=${id} FOR UPDATE`)[0]:null;
+      if(input.action==='create'&&input.request_id){const [prior]=await sql`SELECT digest FROM workshop_commands WHERE tenant_id=${TENANT} AND id=${input.request_id}`;if(prior){if(prior.digest!==createDigest)return {error:'La solicitud ya se usó con otros datos. Reabre la recepción.',status:409};const [saved]=await sql`SELECT id,public_code,business_code,pos_reference,data,version,created_at::text,updated_at::text FROM work_orders WHERE tenant_id=${TENANT} AND id=${id}`;if(!saved||!orderVisible(user,saved.data))return {error:'Solicitud no disponible.',status:409};return {order:hydrate(saved),replayed:true};}}
+      const before=input.action==='update'?(await sql`SELECT id,public_code,business_code,pos_reference,data,version,created_at::text,updated_at::text FROM work_orders WHERE tenant_id=${TENANT} AND id=${id} FOR UPDATE`)[0]:null;
       if(input.action==='update'&&!before)return {error:'La orden ya no está disponible.',status:404};
       if(before&&!orderVisible(user,before.data))return {error:'Orden no disponible para tu perfil.',status:403};
       if(!canUse(user,'workshop.technical')&&before){const allowed=['customer_name','customer_phone','reported_fault','accessories','device_access_code','delivery_notes','pos_reference','technician'];if(Object.keys(input.data).some(k=>!allowed.includes(k)&&JSON.stringify(input.data[k as keyof typeof input.data])!==JSON.stringify(before.data[k])))return {error:'Staff puede actualizar recepción y datos del cliente; las etapas técnicas corresponden al técnico.',status:403};}

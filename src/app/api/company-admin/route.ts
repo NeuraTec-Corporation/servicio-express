@@ -52,7 +52,7 @@ export async function POST(request:Request){
    await sql`INSERT INTO audit_events(tenant_id,actor,action,entity_id,detail) VALUES(${u.tenant_id!},${u.code},'business_group_created',${id},${sql.json({name:v.name})})`;return {ok:true,id};
   }
   if(v.action==='company'){group=v.group_id;if(!await owner(u,group))throw Error('Grupo no autorizado.');const [g]=await sql`SELECT id FROM business_groups WHERE id=${group}`;if(!g)throw Error('Grupo inexistente.');
-   const id=randomUUID(),tenant=await newDataset(sql,v.name);await seedDirectory(sql,tenant);
+   const id=randomUUID(),tenant=await newDataset(sql,v.name,id);await seedDirectory(sql,tenant);
    await sql`INSERT INTO client_spaces(id,name,active_tenant,group_id,kind,content_kind) VALUES(${id},${v.name},${tenant},${group},'client','client')`;
    await sql`INSERT INTO company_offices(id,space_id,name) VALUES(${randomUUID()},${id},${v.office})`;
    await sql`INSERT INTO space_members(space_id,user_id,role,office,offices) SELECT ${id},o.user_id,'owner',${v.office},${sql.json([v.office])} FROM group_owners o JOIN app_users a ON a.id=o.user_id WHERE o.group_id=${group} AND a.role<>'it'`;

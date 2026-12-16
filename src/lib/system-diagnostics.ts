@@ -1,13 +1,16 @@
 import {db} from './db';
 export async function systemDiagnostics(tenant:string){
- const sql=db();const [[stock],[links],[backup],[signals],[usage]]=await Promise.all([
+ const sql=db();const [[stock],[links],[backup],[signals],[usage],[relational]]=await Promise.all([
  sql`SELECT count(*) FILTER(WHERE on_hand<0 OR reserved<0 OR reserved>on_hand OR received_quantity>ordered_quantity)::int AS invalid_stock,count(*) FILTER(WHERE on_hand>0 AND NOT cost_known)::int AS unknown_cost,count(*) FILTER(WHERE on_hand>0 AND NOT inspected)::int AS unverified_stock FROM stock_batches WHERE tenant_id=${tenant} AND NOT cancelled`,
  sql`SELECT count(*)::int AS orphan_parts FROM work_order_parts p LEFT JOIN work_orders w ON w.id=p.order_id AND w.tenant_id=p.tenant_id LEFT JOIN stock_batches b ON b.id=p.batch_id AND b.tenant_id=p.tenant_id WHERE p.tenant_id=${tenant} AND (w.id IS NULL OR b.id IS NULL)`,
  sql`SELECT max(verified_at)::text AS verified_at,count(*) FILTER(WHERE status='pending' AND created_at<now()-interval '15 minutes')::int AS stale_pending,count(*) FILTER(WHERE status='copied')::int AS waiting_cloud FROM external_backups WHERE tenant_id=${tenant}`,
  sql`SELECT coalesce(sum(occurrences) FILTER(WHERE last_seen>now()-interval '24 hours'),0)::int AS recent_errors FROM operational_signals WHERE tenant_id=${tenant}`,
- sql`SELECT (SELECT count(*)::int FROM work_orders WHERE tenant_id=${tenant}) AS orders,(SELECT count(*)::int FROM stock_batches WHERE tenant_id=${tenant}) AS batches,(SELECT coalesce(sum(octet_length(original)),0)::float8 FROM work_order_media WHERE tenant_id=${tenant}) AS evidence_bytes`
+ sql`SELECT (SELECT count(*)::int FROM work_orders WHERE tenant_id=${tenant}) AS orders,(SELECT count(*)::int FROM stock_batches WHERE tenant_id=${tenant}) AS batches,(SELECT coalesce(sum(octet_length(original)),0)::float8 FROM work_order_media WHERE tenant_id=${tenant}) AS evidence_bytes`,
+ sql`SELECT NOT r.rolsuper AND NOT r.rolbypassrls AND NOT r.rolcreatedb AND NOT r.rolcreaterole AND current_user<>pg_get_userbyid(c.relowner) AS restricted_runtime,(SELECT count(*)::int FROM work_orders w LEFT JOIN order_facts f ON f.tenant_id=w.tenant_id AND f.order_id=w.id WHERE w.tenant_id=${tenant} AND f.order_id IS NULL) AS missing_facts FROM pg_roles r JOIN pg_class c ON c.relname='work_orders' AND c.relnamespace='public'::regnamespace WHERE r.rolname=current_user`
  ]);
  const checks=[
+ {key:'relational_runtime',level:relational?.restricted_runtime?'ok':'critical',count:relational?.restricted_runtime?0:1,es:'Conexión restringida y aislamiento de empresas',en:'Restricted connection and company isolation'},
+ {key:'relational_facts',level:relational?.missing_facts?'critical':'ok',count:relational?.missing_facts??0,es:'Correspondencia de órdenes y datos normalizados',en:'Order and normalized fact consistency'},
  {key:'stock_integrity',level:stock.invalid_stock?'critical':'ok',count:stock.invalid_stock,es:'Integridad de existencias y reservas',en:'Stock and reservation integrity'},
  {key:'part_links',level:links.orphan_parts?'critical':'ok',count:links.orphan_parts,es:'Vínculos de piezas, lotes y órdenes',en:'Part, batch and order links'},
  {key:'unknown_cost',level:stock.unknown_cost?'warning':'ok',count:stock.unknown_cost,es:'Piezas sin costo confirmado',en:'Parts without confirmed cost'},

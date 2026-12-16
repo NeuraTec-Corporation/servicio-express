@@ -25,7 +25,7 @@ export const orderFields = z.object({
   warranty_days:z.number().int().min(0).max(730).default(0),
 });
 export type OrderFields=z.infer<typeof orderFields>;
-export type WorkOrder=OrderFields & {id:string;public_code:string;version:number;created_at:string;updated_at:string};
+export type WorkOrder=OrderFields & {business_code?:string;id:string;public_code:string;version:number;created_at:string;updated_at:string};
 export type PublicOrder=Pick<WorkOrder,'id'|'public_code'|'device_type'|'brand'|'model'|'stage'|'office'|'technician'|'estimated_minutes'|'parts_state'|'approval_state'|'updated_at'>;
 export const orderInput=z.discriminatedUnion('action',[
   z.object({action:z.literal('create'),request_id:z.uuid().optional(),data:orderFields}),

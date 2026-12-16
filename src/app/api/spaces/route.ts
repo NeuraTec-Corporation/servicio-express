@@ -31,10 +31,10 @@ export async function POST(request:Request){
   }
   if(!prepare)throw new Error('Operación real: las herramientas de demostración y sustitución están reservadas a IT.');
   if(v.action==='create'){
-   if(!v.name)throw new Error('Escribe el nombre del cliente o demo.');const id=randomUUID(),tenant=await newDataset(sql,v.name);await sql`INSERT INTO business_groups(id,name) VALUES(${id},${v.name})`;if(!isIT)await sql`INSERT INTO group_owners(group_id,user_id) VALUES(${id},${u.id})`;let copied={};
-   if(v.template_id){const [t]=await sql`SELECT id FROM demo_templates WHERE id=${v.template_id}`;if(!t)throw new Error('Plantilla no disponible.');copied=await cloneDataset(sql,t.id,tenant)}else await seedDirectory(sql,tenant);
+   if(!v.name)throw new Error('Escribe el nombre del cliente o demo.');const id=randomUUID(),tenant=await newDataset(sql,v.name,id);await sql`INSERT INTO business_groups(id,name) VALUES(${id},${v.name})`;if(!isIT)await sql`INSERT INTO group_owners(group_id,user_id) VALUES(${id},${u.id})`;let copied={};
    await sql`INSERT INTO client_spaces(id,name,active_tenant,group_id,kind,content_kind) VALUES(${id},${v.name},${tenant},${id},${v.kind??'client'},${v.template_id?'demo':'client'})`;
-   await sql`INSERT INTO company_offices(id,space_id,name) VALUES(${randomUUID()},${id},${u.office})`;
+   if(v.template_id){const [t]=await sql`SELECT id FROM demo_templates WHERE id=${v.template_id}`;if(!t)throw new Error('Plantilla no disponible.');copied=await cloneDataset(sql,t.id,tenant)}else await seedDirectory(sql,tenant);
+   await sql`INSERT INTO company_offices(id,space_id,name) VALUES(${randomUUID()},${id},${u.office}) ON CONFLICT(space_id,name) DO NOTHING`;
    if(!isIT)await sql`INSERT INTO space_members(space_id,user_id,role,office) VALUES(${id},${u.id},${u.role},${u.office})`;
    await sql`UPDATE app_sessions SET space_id=${id} WHERE id=${u.session_id!} AND user_id=${u.id}`;
    await sql`INSERT INTO audit_events(tenant_id,actor,action,entity_id,detail) VALUES(${tenant},${u.code},'space_created',${id},${sql.json({template:v.template_id??null,copied})})`;return {ok:true,reload:true};
@@ -44,17 +44,17 @@ export async function POST(request:Request){
    if(!canStart({...u,workspace_kind:w.kind,workspace_phase:w.phase})||w.phase==='live'||v.confirmation!=='INICIAR')throw new Error('Escribe INICIAR en un espacio de cliente en preparación.');
    const accounts=await sql`SELECT u.code,u.password_hash FROM app_users u JOIN space_members m ON m.user_id=u.id WHERE m.space_id=${w.id} AND u.active=true`;if(accounts.some(a=>passwordMatches('1234567',a.password_hash)))throw new Error('Hay cuentas con clave de laboratorio. IT debe asignar claves privadas antes de iniciar operación real.');
    const [demo]=await sql`SELECT 1 FROM sources WHERE tenant_id=${w.active_tenant} AND supplier='Mayorista DEMO ficticio' UNION ALL SELECT 1 FROM work_orders WHERE tenant_id=${w.active_tenant} AND public_code LIKE 'SE-DEMO-%' LIMIT 1`;if(demo||w.content_kind==='demo')throw new Error('Este espacio todavía contiene escenarios DEMO. Conserva un punto e inicia una versión vacía para cargar los datos reales antes del inicio.');
-   const tenant=await newDataset(sql,w.name+' · antes de inicio real');await cloneDataset(sql,w.active_tenant,tenant);await remember(sql,w.id,tenant,'Antes de inicio real','before_live',u.code);
+   const tenant=await newDataset(sql,w.name+' · antes de inicio real',w.id);await cloneDataset(sql,w.active_tenant,tenant);await remember(sql,w.id,tenant,'Antes de inicio real','before_live',u.code);
    await sql`UPDATE client_spaces SET content_kind='client',phase='live',started_at=now(),revision=revision+1 WHERE id=${w.id}`;
    await sql`INSERT INTO audit_events(tenant_id,actor,action,entity_id) VALUES(${w.active_tenant},${u.code},'space_operations_started',${w.id})`;return {ok:true,reload:true};
   }
   if(v.action==='reopen'){
    if(!isIT||w.phase!=='live'||v.confirmation!=='REABRIR')throw new Error('Solo IT puede reabrir la preparación; escribe REABRIR.');
-   const tenant=await newDataset(sql,w.name+' · antes de reabrir');await cloneDataset(sql,w.active_tenant,tenant);await remember(sql,w.id,tenant,'Antes de reabrir preparación','before_reopen',u.code);
+   const tenant=await newDataset(sql,w.name+' · antes de reabrir',w.id);await cloneDataset(sql,w.active_tenant,tenant);await remember(sql,w.id,tenant,'Antes de reabrir preparación','before_reopen',u.code);
    await sql`UPDATE client_spaces SET phase='preparation',revision=revision+1 WHERE id=${w.id}`;await sql`INSERT INTO audit_events(tenant_id,actor,action,entity_id) VALUES(${w.active_tenant},${u.code},'space_preparation_reopened',${w.id})`;return {ok:true,reload:true};
   }
   if(v.action==='save'){
-   const tenant=await newDataset(sql,w.name+' · punto guardado');const saved=await cloneDataset(sql,w.active_tenant,tenant);const id=await remember(sql,w.id,tenant,v.name??'Punto de recuperación','manual_full',u.code);await sql`INSERT INTO audit_events(tenant_id,actor,action,entity_id,detail) VALUES(${w.active_tenant},${u.code},'space_point_saved',${id},${sql.json({space:w.id,counts:saved})})`;return {ok:true,id};
+   const tenant=await newDataset(sql,w.name+' · punto guardado',w.id);const saved=await cloneDataset(sql,w.active_tenant,tenant);const id=await remember(sql,w.id,tenant,v.name??'Punto de recuperación','manual_full',u.code);await sql`INSERT INTO audit_events(tenant_id,actor,action,entity_id,detail) VALUES(${w.active_tenant},${u.code},'space_point_saved',${id},${sql.json({space:w.id,counts:saved})})`;return {ok:true,id};
   }
   let source:string|null=null;let content='client';
   if(v.version_id){const [version]=await sql`SELECT tenant_id,content_kind FROM space_versions WHERE id=${v.version_id} AND space_id=${w.id}`;if(!version)throw new Error('El punto no pertenece a este cliente.');source=version.tenant_id;content=version.content_kind}
@@ -67,12 +67,12 @@ export async function POST(request:Request){
    if(!v.module||!source||v.confirmation!=='CARGAR PARCIAL')throw new Error('Previsualiza el módulo y escribe CARGAR PARCIAL.');
    // Never overwrite conflicting module records; whole-workshop dependency closure includes costs and evidence.
    if(Object.entries(targetCounts).some(([k,n])=>n>0&&!['workshop_catalog','workshop_suppliers'].includes(k)))throw new Error('El módulo ya contiene datos. Conserva un punto y usa una sustitución completa para evitar duplicados.');
-   const target=await newDataset(sql,w.name+' · carga parcial');await cloneDataset(sql,w.active_tenant,target,businessTables.filter(t=>!tables.includes(t)));await cloneDataset(sql,source,target,tables);
+   const target=await newDataset(sql,w.name+' · carga parcial',w.id);await cloneDataset(sql,w.active_tenant,target,businessTables.filter(t=>!tables.includes(t)));await cloneDataset(sql,source,target,tables);
    await remember(sql,w.id,w.active_tenant,'Versión anterior a carga parcial','partial',u.code);await sql`UPDATE client_spaces SET content_kind=${v.action==='partial'&&content!==w.content_kind?'mixed':content},active_tenant=${target},revision=revision+1 WHERE id=${w.id}`;
    await sql`INSERT INTO audit_events(tenant_id,actor,action,entity_id,detail) VALUES(${target},${u.code},'space_partial_loaded',${w.id},${sql.json({source,module:v.module,counts:sourceCounts})})`;return {ok:true,reload:true};
   }
   if(v.action!=='replace'||v.confirmation!=='SUSTITUIR')throw new Error('Previsualiza el alcance y escribe SUSTITUIR.');
-  const target=await newDataset(sql,w.name+' · versión activa');if(source)await cloneDataset(sql,source,target);else await seedDirectory(sql,target);
+  const target=await newDataset(sql,w.name+' · versión activa',w.id);if(source)await cloneDataset(sql,source,target);else await seedDirectory(sql,target);
   await remember(sql,w.id,w.active_tenant,'Antes de sustitución completa','before_replace',u.code);
   await sql`UPDATE client_spaces SET content_kind=${content},active_tenant=${target},revision=revision+1 WHERE id=${w.id}`;
   await sql`INSERT INTO audit_events(tenant_id,actor,action,entity_id,detail) VALUES(${target},${u.code},'space_full_replaced',${w.id},${sql.json({source,previous:w.active_tenant,counts:sourceCounts})})`;return {ok:true,reload:true};
