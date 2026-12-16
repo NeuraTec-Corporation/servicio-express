@@ -10,7 +10,7 @@
     "test": "tsx --test tests/*.test.ts",
     "test:browser": "node scripts/check-login-browsers.mjs",
     "db:migrate": "node --env-file=.env.local scripts/migrate.mjs",
-    "prebuild": "node scripts/prepare-reader.mjs",
+    "prebuild": "node scripts/check-relational-contract.mjs && node scripts/prepare-reader.mjs",
     "predev": "node scripts/prepare-reader.mjs"
   },
   "dependencies": {

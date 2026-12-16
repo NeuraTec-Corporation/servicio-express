@@ -1,0 +1,87 @@
+{
+  "supplier_directory": [
+    "business_code"
+  ],
+  "workshop_catalog": [
+    "business_code"
+  ],
+  "workshop_suppliers": [
+    "business_code",
+    "supplier_id"
+  ],
+  "customers": [
+    "business_code"
+  ],
+  "variants": [
+    "business_code",
+    "brand_id",
+    "model_id"
+  ],
+  "sources": [
+    "business_code",
+    "supplier_id"
+  ],
+  "offers": [
+    "business_code",
+    "supplier_id"
+  ],
+  "purchases": [
+    "business_code",
+    "supplier_id"
+  ],
+  "sales": [
+    "business_code"
+  ],
+  "management_entries": [
+    "business_code",
+    "supplier_id",
+    "office_id",
+    "brand_id",
+    "model_id",
+    "part_id",
+    "technician_id"
+  ],
+  "work_orders": [
+    "business_code",
+    "office_id",
+    "brand_id",
+    "model_id",
+    "technician_id"
+  ],
+  "stock_batches": [
+    "business_code",
+    "supplier_id",
+    "office_id",
+    "brand_id",
+    "model_id",
+    "part_id"
+  ],
+  "work_order_quotes": [
+    "business_code"
+  ],
+  "inventory_counts": [
+    "business_code",
+    "office_id"
+  ],
+  "stock_reorder_rules": [
+    "business_code",
+    "office_id",
+    "part_id"
+  ],
+  "work_order_parts": [
+    "business_code"
+  ],
+  "work_order_media": [
+    "business_code"
+  ],
+  "technical_cases": [
+    "business_code"
+  ],
+  "workshop_assessments": [
+    "business_code"
+  ],
+  "workshop_ledger_links": [
+    "batch_id",
+    "order_id"
+  ]
+}
